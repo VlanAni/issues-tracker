@@ -62,7 +62,7 @@ func newEnv(t *testing.T) *env {
 	require.NoError(t, err)
 	dir := os.Getenv("MIGRATIONS_DIR")
 	if dir == "" {
-		dir = "../../migrations"
+		dir = "../../../migrations"
 	}
 	files, err := filepath.Glob(filepath.Join(dir, "*.up.sql"))
 	require.NoError(t, err)
@@ -78,10 +78,15 @@ func newEnv(t *testing.T) *env {
 	admin.MustExec("CREATE USER IF NOT EXISTS '" + testAppUser + "'@'%' IDENTIFIED BY '" + testAppPass + "'")
 	admin.MustExec("GRANT SELECT, INSERT, UPDATE, DELETE ON " + testDB + ".* TO '" + testAppUser + "'@'%'")
 
+	// The tests below exercise a different lifecycle and role matrix from the bootstrap catalog.
+	for _, table := range []string{"TransitionRules", "Statuses", "Roles", "IssueTypes", "Priorities"} {
+		admin.MustExec("DELETE FROM " + table)
+	}
 	seed := []string{
 		"INSERT INTO Roles (id, name) VALUES ('member','Member'), ('viewer','Viewer'), ('admin','Admin'), ('qa','QA')",
 		"INSERT INTO RolesPermissions (role, permission) SELECT `key`, 'CONFIGURE_LIFECYCLE' FROM Roles WHERE id = 'admin'",
 		"INSERT INTO RolesPermissions (role, permission) SELECT `key`, 'CREATE_ISSUE' FROM Roles WHERE id = 'member'",
+		"INSERT INTO RolesPermissions (role, permission) SELECT `key`, 'VIEW_ISSUE' FROM Roles WHERE id = 'qa'",
 		"INSERT INTO RolesPermissions (role, permission) SELECT `key`, 'VIEW_ISSUE' FROM Roles WHERE id = 'member'",
 		"INSERT INTO RolesPermissions (role, permission) SELECT `key`, 'EDIT_ISSUE' FROM Roles WHERE id = 'member'",
 		"INSERT INTO IssueTypes (id, name) VALUES ('bug','Bug'), ('task','Task')",
@@ -107,6 +112,8 @@ func newEnv(t *testing.T) *env {
 		service.NewIssueService(repo, sprintRepo, lifecycleRepo),
 		testAuth(repository.NewUserRepo(admin)),
 		httpapi.WithLifecycle(lifecycleSvc),
+		httpapi.WithCatalog(repository.NewCatalogRepo(appDB), lifecycleRepo, sprintRepo),
+		httpapi.WithBoard(service.NewBoardService(repo)),
 	))
 	t.Cleanup(func() { srv.Close(); appDB.Close(); admin.Close() })
 	return &env{srv: srv, admin: admin, repo: repo}
@@ -332,9 +339,9 @@ func TestCreateIssue_RejectsInvalidInput(t *testing.T) {
 	}
 }
 
-func TestCreateIssue_ClientCannotChooseStatusPriorityAuthorOrId(t *testing.T) {
+func TestCreateIssue_RejectsServerOwnedFieldsAndNestedPriority(t *testing.T) {
 	e := newEnv(t)
-	for _, extra := range []string{`"status":"done"`, `"priority":"high"`, `"author":"bob"`, `"id":"ISS-99"`, `"assigneeId":"bob"`} {
+	for _, extra := range []string{`"status":"done"`, `"priority":"high"`, `"author":"bob"`, `"id":"ISS-99"`} {
 		status, _ := e.createIssue(t, "alice", `{"name":"A","typeId":"bug",`+extra+`}`)
 		assert.Equal(t, http.StatusBadRequest, status, extra)
 	}

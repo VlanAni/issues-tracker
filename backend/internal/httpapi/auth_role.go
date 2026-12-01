@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -34,10 +35,17 @@ func SessionAuthenticator(sessions SessionLookup, users UserLookup) func(http.Ha
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			token := extractToken(r)
 			if token != "" {
-				if sess, err := sessions.FindByID(r.Context(), token); err == nil && sess.User != nil {
-					if freshUser, err := users.FindByID(r.Context(), sess.User.GetID()); err == nil {
+				sess, err := sessions.FindByID(r.Context(), token)
+				if err == nil {
+					var freshUser *domain.User
+					freshUser, err = users.FindByID(r.Context(), sess.User.GetID())
+					if err == nil {
 						r = r.WithContext(WithUser(r.Context(), freshUser))
 					}
+				}
+				if err != nil && !errors.Is(err, domain.ErrNotFound) {
+					writeError(w, err)
+					return
 				}
 			}
 			next.ServeHTTP(w, r)
@@ -71,10 +79,11 @@ type assignRoleRequest struct {
 }
 
 type userDTO struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Email string `json:"email"`
-	Role  refDTO `json:"role"`
+	ID          string              `json:"id"`
+	Name        string              `json:"name"`
+	Email       string              `json:"email"`
+	Permissions []domain.Permission `json:"permissions"`
+	Role        refDTO              `json:"role"`
 }
 
 type sessionDTO struct {
@@ -88,10 +97,11 @@ func toUserDTO(u *domain.User) userDTO {
 		role = refDTO{ID: r.ID, Name: r.Name}
 	}
 	return userDTO{
-		ID:    u.ID,
-		Name:  u.Name,
-		Email: u.Email,
-		Role:  role,
+		ID:          u.ID,
+		Name:        u.Name,
+		Email:       u.Email,
+		Role:        role,
+		Permissions: append([]domain.Permission{}, u.GetRole().GetPermissions()...),
 	}
 }
 

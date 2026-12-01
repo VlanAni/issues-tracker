@@ -15,9 +15,7 @@ type LifecycleRepository interface {
 	GetLifecycle(ctx context.Context) (*domain.Lifecycle, error)
 
 	// Save stores the transitions of the lifecycle with their roles and allowAuthor flags and returns the
-	// lifecycle as stored. Statuses are stored by StatusRepository and must already exist. Saving only
-	// adds and updates (no use case removes a transition or a role), so two administrators who work at
-	// the same time do not erase each other's additions.
+	// lifecycle as stored. Statuses are stored by StatusRepository and must already exist. Only changes made to this snapshot are written.
 	Save(ctx context.Context, lifecycle *domain.Lifecycle) (*domain.Lifecycle, error)
 }
 
@@ -173,9 +171,7 @@ func (s *LifecycleService) SetTransitionRules(ctx context.Context, fromStatus, t
 	}
 
 	// rule.addRole(allowedRole), lifecycle.setAllowedRole(allowedRole)
-	rule.AddRole(allowedRole)
-	rule.SetAllowAuthor(allowAuthor)
-	lifecycle.SetAllowedRole(allowedRole)
+	lifecycle.ConfigureRule(rule, []*domain.Role{allowedRole}, allowAuthor, false)
 
 	// LifecycleRepository.save(lifecycle) -> savedLifecycle
 	saved, err := s.lifecycles.Save(ctx, lifecycle)
@@ -245,4 +241,37 @@ func storedRule(saved *domain.Lifecycle, from, to *domain.Status, fallback *doma
 		}
 	}
 	return fallback
+}
+
+// ReplaceTransitionRulesByID replaces the complete set selected by the lifecycle editor.
+func (s *LifecycleService) ReplaceTransitionRulesByID(ctx context.Context, fromID, toID string, roleIDs []string, allowAuthor bool, user *domain.User) (*domain.TransitionRule, error) {
+	if err := requireLifecycleRights(user); err != nil {
+		return nil, err
+	}
+	graph, err := s.lifecycles.GetLifecycle(ctx)
+	if err != nil {
+		return nil, err
+	}
+	from, to := &domain.Status{ID: fromID}, &domain.Status{ID: toID}
+	rule := graph.FindRule(from, to)
+	if rule == nil {
+		return nil, domain.ErrNotFound
+	}
+	roles := make([]*domain.Role, 0, len(roleIDs))
+	for _, id := range roleIDs {
+		role, err := s.roles.FindByID(ctx, strings.TrimSpace(id))
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, domain.NewValidation("roleIds", "unknown role: "+id)
+		}
+		if err != nil {
+			return nil, err
+		}
+		roles = append(roles, role)
+	}
+	graph.ConfigureRule(rule, roles, allowAuthor, true)
+	saved, err := s.lifecycles.Save(ctx, graph)
+	if err != nil {
+		return nil, err
+	}
+	return storedRule(saved, from, to, rule), nil
 }

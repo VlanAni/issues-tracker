@@ -20,12 +20,12 @@ import (
 const maxBodyBytes = 2 << 20
 
 type IssueUseCases interface {
-	CreateIssue(ctx context.Context, name, typeID string, description *string, author *domain.User) (*domain.Issue, error)
+	CreateIssueWithAttributes(ctx context.Context, attr service.AttributeData, author *domain.User) (*domain.Issue, error)
 	FillAttributes(ctx context.Context, issueID string, attr service.AttributeData, user *domain.User) (*domain.Issue, error)
 	ViewIssue(ctx context.Context, issueID string, user *domain.User) (*domain.Issue, error)
 	EditIssue(ctx context.Context, issueID string, changes service.AttributeData, expectedVersion string, user *domain.User) (*domain.Issue, error)
 	DeleteIssue(ctx context.Context, issueID string, user *domain.User) (bool, error)
-	ChangeIssueStatus(ctx context.Context, issueID, targetStatusID string, user *domain.User) (*domain.Issue, error)
+	ChangeIssueStatus(ctx context.Context, issueID, targetStatusID string, user *domain.User, expectedVersion ...string) (*domain.Issue, error)
 }
 
 type userKey struct{}
@@ -43,11 +43,14 @@ func UserFrom(ctx context.Context) *domain.User {
 type RouterOption func(*routerConfig)
 
 type routerConfig struct {
-	auth      AuthUseCases
-	roles     RoleUseCases
-	lifecycle LifecycleUseCases
-	sprints   SprintUseCases
-	board     BoardUseCases
+	catalog      Catalog
+	graph        GraphReader
+	sprintReader SprintReader
+	auth         AuthUseCases
+	roles        RoleUseCases
+	lifecycle    LifecycleUseCases
+	sprints      SprintUseCases
+	board        BoardUseCases
 }
 
 // WithLifecycle adds the endpoints that configure the status graph (LC-1 .. LC-3).
@@ -75,9 +78,15 @@ func NewRouter(issues IssueUseCases, authenticate func(http.Handler) http.Handle
 		}
 
 		r.Group(func(r chi.Router) {
-			r.Use(authenticate)
+			r.Use(authenticate, requireUser)
+			if cfg.catalog != nil {
+				catalogRoutes(r, cfg)
+			}
 
 			if cfg.auth != nil {
+				r.Get("/auth/me", func(w http.ResponseWriter, r *http.Request) {
+					writeJSON(w, http.StatusOK, toUserDTO(UserFrom(r.Context())))
+				})
 				r.Post("/auth/logout", logout(cfg.auth)) // MA-2
 			}
 			if cfg.roles != nil {
@@ -112,13 +121,7 @@ func NewRouter(issues IssueUseCases, authenticate func(http.Handler) http.Handle
 	return r
 }
 
-type createIssueRequest struct {
-	Name        string  `json:"name"`
-	TypeID      string  `json:"typeId"`
-	Description *string `json:"description"`
-}
-
-type fillAttributesRequest struct {
+type attributesRequest struct {
 	Name        string       `json:"name"`
 	TypeID      string       `json:"typeId"`
 	Description *string      `json:"description"`
@@ -126,23 +129,18 @@ type fillAttributesRequest struct {
 	PriorityID  string       `json:"priorityId"`
 	StartDate   *domain.Date `json:"startDate"`
 	DueDate     *domain.Date `json:"dueDate"`
+}
+
+func (r attributesRequest) attributes() service.AttributeData {
+	return service.AttributeData(r)
 }
 
 type editIssueRequest struct {
-	Name        string       `json:"name"`
-	TypeID      string       `json:"typeId"`
-	Description *string      `json:"description"`
-	AssigneeID  *string      `json:"assigneeId"`
-	PriorityID  string       `json:"priorityId"`
-	StartDate   *domain.Date `json:"startDate"`
-	DueDate     *domain.Date `json:"dueDate"`
-	Version     string       `json:"version"`
+	attributesRequest
+	Version string `json:"version"`
 }
 
-type refDTO struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-}
+type refDTO = domain.Reference
 
 type issueDTO struct {
 	ID          string       `json:"id"`
@@ -180,11 +178,11 @@ func createIssue(uc IssueUseCases) http.HandlerFunc {
 			writeError(w, domain.ErrUnauthorized)
 			return
 		}
-		var req createIssueRequest
+		var req attributesRequest
 		if !decodeBody(w, r, &req) {
 			return
 		}
-		issue, err := uc.CreateIssue(r.Context(), req.Name, req.TypeID, req.Description, user)
+		issue, err := uc.CreateIssueWithAttributes(r.Context(), req.attributes(), user)
 		if err != nil {
 			writeError(w, err)
 			return
@@ -201,14 +199,17 @@ func fillAttributes(uc IssueUseCases) http.HandlerFunc {
 			writeError(w, domain.ErrUnauthorized)
 			return
 		}
-		var req fillAttributesRequest
+		var req editIssueRequest
 		if !decodeBody(w, r, &req) {
 			return
 		}
-		issue, err := uc.FillAttributes(r.Context(), chi.URLParam(r, "id"), service.AttributeData{
-			Name: req.Name, TypeID: req.TypeID, Description: req.Description, AssigneeID: req.AssigneeID,
-			PriorityID: req.PriorityID, StartDate: req.StartDate, DueDate: req.DueDate,
-		}, user)
+		var issue *domain.Issue
+		var err error
+		if req.Version != "" {
+			issue, err = uc.EditIssue(r.Context(), chi.URLParam(r, "id"), req.attributes(), req.Version, user)
+		} else {
+			issue, err = uc.FillAttributes(r.Context(), chi.URLParam(r, "id"), req.attributes(), user)
+		}
 		if err != nil {
 			writeError(w, err)
 			return
@@ -244,10 +245,7 @@ func editIssue(uc IssueUseCases) http.HandlerFunc {
 		if !decodeBody(w, r, &req) {
 			return
 		}
-		issue, err := uc.EditIssue(r.Context(), chi.URLParam(r, "id"), service.AttributeData{
-			Name: req.Name, TypeID: req.TypeID, Description: req.Description, AssigneeID: req.AssigneeID,
-			PriorityID: req.PriorityID, StartDate: req.StartDate, DueDate: req.DueDate,
-		}, req.Version, user)
+		issue, err := uc.EditIssue(r.Context(), chi.URLParam(r, "id"), req.attributes(), req.Version, user)
 		if err != nil {
 			writeError(w, err)
 			return
@@ -257,7 +255,8 @@ func editIssue(uc IssueUseCases) http.HandlerFunc {
 }
 
 type changeStatusRequest struct {
-	StatusID string `json:"statusId"`
+	StatusID string  `json:"statusId"`
+	Version  *string `json:"version"`
 }
 
 // changeIssueStatus handles POST /api/issues/{id}/status (LC-4, LC-5).
@@ -276,7 +275,11 @@ func changeIssueStatus(uc IssueUseCases) http.HandlerFunc {
 		if !decodeBody(w, r, &req) {
 			return
 		}
-		issue, err := uc.ChangeIssueStatus(r.Context(), chi.URLParam(r, "id"), req.StatusID, user)
+		var version []string
+		if req.Version != nil {
+			version = []string{*req.Version}
+		}
+		issue, err := uc.ChangeIssueStatus(r.Context(), chi.URLParam(r, "id"), req.StatusID, user, version...)
 		if err != nil {
 			writeError(w, err)
 			return
@@ -372,7 +375,9 @@ func writeError(w http.ResponseWriter, err error) {
 
 func isDBUnavailable(err error) bool {
 	var ne net.Error
-	return errors.Is(err, driver.ErrBadConn) ||
+	var serverError *mysql.MySQLError
+	return (errors.As(err, &serverError) && serverError.Number == 1053) || // ER_SERVER_SHUTDOWN
+		errors.Is(err, driver.ErrBadConn) ||
 		errors.Is(err, mysql.ErrInvalidConn) ||
 		errors.Is(err, context.DeadlineExceeded) ||
 		errors.As(err, &ne)

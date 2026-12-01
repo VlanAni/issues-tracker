@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/maket12/issues-tracker/backend/internal/service"
 
 	"github.com/maket12/issues-tracker/backend/internal/domain"
 )
@@ -15,6 +16,7 @@ type SprintUseCases interface {
 }
 
 type BoardUseCases interface {
+	QueryBoard(context.Context, service.BoardQuery, *domain.User) (map[string][]*domain.Issue, error)
 	ViewBoard(ctx context.Context, user *domain.User) (map[string][]*domain.Issue, error)
 	FilterBoard(ctx context.Context, assigneeID, sprintID string, user *domain.User) (map[string][]*domain.Issue, error)
 	SortBoard(ctx context.Context, attribute, direction string, user *domain.User) (map[string][]*domain.Issue, error)
@@ -39,11 +41,13 @@ type sprintDTO struct {
 	Issues    []issueDTO   `json:"issues"`
 }
 
-func toSprintDTO(s *domain.Sprint) sprintDTO {
+func toSprintDTO(s *domain.Sprint, user *domain.User) sprintDTO {
 	issues := s.GetIssues()
 	dtos := make([]issueDTO, 0, len(issues))
 	for _, iss := range issues {
-		dtos = append(dtos, toDTO(iss))
+		if user.HasPermission(domain.ViewIssue) && iss.IsAccessibleBy(user) {
+			dtos = append(dtos, toDTO(iss))
+		}
 	}
 	return sprintDTO{
 		ID:        s.ID,
@@ -89,7 +93,7 @@ func createSprint(uc SprintUseCases) http.HandlerFunc {
 			return
 		}
 		w.Header().Set("Location", "/api/sprints/"+sprint.ID)
-		writeJSON(w, http.StatusCreated, toSprintDTO(sprint))
+		writeJSON(w, http.StatusCreated, toSprintDTO(sprint, user))
 	}
 }
 
@@ -110,7 +114,7 @@ func linkIssueToSprint(uc SprintUseCases) http.HandlerFunc {
 			writeError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, toSprintDTO(sprint))
+		writeJSON(w, http.StatusOK, toSprintDTO(sprint, user))
 	}
 }
 
@@ -122,7 +126,13 @@ func viewBoard(uc BoardUseCases) http.HandlerFunc {
 			writeError(w, domain.ErrUnauthorized)
 			return
 		}
-		cols, err := uc.ViewBoard(r.Context(), user)
+		var cols map[string][]*domain.Issue
+		var err error
+		if q := r.URL.Query(); len(q) > 0 {
+			cols, err = uc.QueryBoard(r.Context(), service.BoardQuery{AssigneeID: q.Get("assigneeId"), SprintID: q.Get("sprintId"), Attribute: q.Get("attribute"), Direction: q.Get("direction")}, user)
+		} else {
+			cols, err = uc.ViewBoard(r.Context(), user)
+		}
 		if err != nil {
 			writeError(w, err)
 			return

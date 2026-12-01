@@ -148,12 +148,15 @@ type authFixture struct {
 	svc      *service.AuthService
 }
 
-func newAuthFixture() *authFixture {
+func newAuthFixture(t *testing.T) *authFixture {
+	t.Helper()
+	hash, err := bcrypt.GenerateFromPassword([]byte("s3cretpass1"), bcrypt.MinCost)
+	require.NoError(t, err)
 	log := &callLog{}
 	role := &domain.Role{ID: "user", Name: "User", Permissions: []domain.Permission{domain.ViewIssue}}
 	bob := &domain.User{
 		ID: "USR-1", Name: "Bob", Email: "bob@example.com",
-		PasswdHash: "hashed:s3cretpass1", Role: role,
+		PasswdHash: string(hash), Role: role,
 	}
 	users := &ma23UserRepo{
 		log:     log,
@@ -167,7 +170,7 @@ func newAuthFixture() *authFixture {
 }
 
 func TestLogin_FollowsTheSequenceDiagram(t *testing.T) {
-	f := newAuthFixture()
+	f := newAuthFixture(t)
 
 	sess, err := f.svc.Login(ctx, "  Bob@Example.COM ", "s3cretpass1")
 
@@ -184,21 +187,21 @@ func TestLogin_FollowsTheSequenceDiagram(t *testing.T) {
 
 func TestLogin_UnsuccessfulFlows(t *testing.T) {
 	t.Run("unknown email", func(t *testing.T) {
-		f := newAuthFixture()
+		f := newAuthFixture(t)
 		_, err := f.svc.Login(ctx, "ghost@example.com", "s3cretpass1")
 		assert.ErrorIs(t, err, domain.ErrInvalidCredentials)
 		assert.Equal(t, []string{"UserRepository.FindByEmail(ghost@example.com)"}, f.log.entries)
 	})
 
 	t.Run("wrong password", func(t *testing.T) {
-		f := newAuthFixture()
+		f := newAuthFixture(t)
 		_, err := f.svc.Login(ctx, "bob@example.com", "wrong-pass")
 		assert.ErrorIs(t, err, domain.ErrInvalidCredentials)
 		assert.Equal(t, []string{"UserRepository.FindByEmail(bob@example.com)"}, f.log.entries, "no session is saved")
 	})
 
 	t.Run("role without VIEW_ISSUE permission is denied", func(t *testing.T) {
-		f := newAuthFixture()
+		f := newAuthFixture(t)
 		f.users.byEmail["bob@example.com"].Role = &domain.Role{ID: "none", Permissions: nil}
 		_, err := f.svc.Login(ctx, "bob@example.com", "s3cretpass1")
 		assert.ErrorIs(t, err, domain.ErrForbidden)
@@ -206,7 +209,7 @@ func TestLogin_UnsuccessfulFlows(t *testing.T) {
 	})
 
 	t.Run("empty credentials", func(t *testing.T) {
-		f := newAuthFixture()
+		f := newAuthFixture(t)
 		_, err := f.svc.Login(ctx, "  ", "s3cretpass1")
 		assert.ErrorIs(t, err, domain.ErrInvalidCredentials)
 		assert.Empty(t, f.log.entries)
@@ -214,7 +217,7 @@ func TestLogin_UnsuccessfulFlows(t *testing.T) {
 }
 
 func TestLogout_FollowsTheSequenceDiagram(t *testing.T) {
-	f := newAuthFixture()
+	f := newAuthFixture(t)
 	bob := f.users.byID["USR-1"]
 
 	closed, err := f.svc.Logout(ctx, bob)
@@ -227,7 +230,7 @@ func TestLogout_FollowsTheSequenceDiagram(t *testing.T) {
 }
 
 func TestLogout_RequiresAuthenticatedUser(t *testing.T) {
-	f := newAuthFixture()
+	f := newAuthFixture(t)
 
 	closed, err := f.svc.Logout(ctx, nil)
 	assert.ErrorIs(t, err, domain.ErrUnauthorized)

@@ -17,6 +17,7 @@ type IssueRepository interface {
 	FindUserByID(ctx context.Context, id string) (*domain.User, error)
 	FindInitialStatus(ctx context.Context) (*domain.Status, error)
 	FindStatusByID(ctx context.Context, id string) (*domain.Status, error)
+	SaveStatus(ctx context.Context, issue *domain.Issue, actorID string) (*domain.Issue, error)
 	Save(ctx context.Context, issue *domain.Issue) (*domain.Issue, error)
 	Delete(ctx context.Context, issue *domain.Issue) (bool, error)
 	FindAll(ctx context.Context) ([]*domain.Issue, error)
@@ -45,6 +46,11 @@ func NewIssueService(repo IssueRepository, sprints SprintRepository, lifecycles 
 }
 
 func (s *IssueService) CreateIssue(ctx context.Context, name, typeID string, description *string, author *domain.User) (*domain.Issue, error) {
+	return s.CreateIssueWithAttributes(ctx, AttributeData{Name: name, TypeID: typeID, Description: description}, author)
+}
+
+func (s *IssueService) CreateIssueWithAttributes(ctx context.Context, attr AttributeData, author *domain.User) (*domain.Issue, error) {
+	name, typeID, description := attr.Name, attr.TypeID, attr.Description
 	if author == nil {
 		return nil, domain.ErrUnauthorized
 	}
@@ -77,6 +83,32 @@ func (s *IssueService) CreateIssue(ctx context.Context, name, typeID string, des
 	if err != nil {
 		return nil, err
 	}
+	problems := map[string]string{}
+	if attr.PriorityID != "" {
+		issue.Priority, err = lookup(ctx, problems, "priorityId", "priority", strings.TrimSpace(attr.PriorityID), s.repo.FindPriorityByID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if attr.AssigneeID != nil && strings.TrimSpace(*attr.AssigneeID) != "" {
+		issue.Assignee, err = lookup(ctx, problems, "assigneeId", "user", strings.TrimSpace(*attr.AssigneeID), s.repo.FindUserByID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if attr.StartDate != nil {
+		if attr.StartDate.IsZero() {
+			problems["startDate"] = "must be a valid start date"
+		}
+		issue.StartDate = *attr.StartDate
+	}
+	issue.DueDate = attr.DueDate
+	if issue.DueDate != nil && issue.DueDate.Before(issue.StartDate.Time) {
+		problems["dueDate"] = "must not be earlier than startDate"
+	}
+	if len(problems) > 0 {
+		return nil, &domain.ValidationError{Fields: problems}
+	}
 	saved, err := s.repo.Save(ctx, issue)
 	if err != nil {
 		return nil, fmt.Errorf("save issue: %w", err)
@@ -87,6 +119,9 @@ func (s *IssueService) CreateIssue(ctx context.Context, name, typeID string, des
 func (s *IssueService) FillAttributes(ctx context.Context, issueID string, attr AttributeData, user *domain.User) (*domain.Issue, error) {
 	if user == nil {
 		return nil, domain.ErrUnauthorized
+	}
+	if !user.HasPermission(domain.EditIssue) {
+		return nil, domain.ErrForbidden
 	}
 	issue, err := s.repo.FindByID(ctx, issueID)
 	if err != nil {
@@ -161,10 +196,10 @@ func (s *IssueService) EditIssue(ctx context.Context, issueID string, changes At
 // ChangeIssueStatus implements LC-4 (change issue status) and LC-5 (verify transition right):
 // changeIssueStatus(issueId, targetStatusId, user).
 //
-// Only the transition rule decides: no rule for current -> target means domain.ErrTransitionNotAllowed,
+// On an accessible issue, the transition rule decides: no rule for current -> target means domain.ErrTransitionNotAllowed,
 // a rule the user does not satisfy means domain.ErrForbidden. The save is guarded by the issue's version,
 // so a concurrent change of the issue makes this one fail with domain.ErrConflict.
-func (s *IssueService) ChangeIssueStatus(ctx context.Context, issueID, targetStatusID string, user *domain.User) (*domain.Issue, error) {
+func (s *IssueService) ChangeIssueStatus(ctx context.Context, issueID, targetStatusID string, user *domain.User, expectedVersion ...string) (*domain.Issue, error) {
 	if user == nil {
 		return nil, domain.ErrUnauthorized
 	}
@@ -173,6 +208,13 @@ func (s *IssueService) ChangeIssueStatus(ctx context.Context, issueID, targetSta
 	issue, err := s.repo.FindByID(ctx, issueID)
 	if err != nil {
 		return nil, fmt.Errorf("find issue: %w", err)
+	}
+
+	if !user.HasPermission(domain.ViewIssue) || !issue.IsAccessibleBy(user) {
+		return nil, domain.ErrForbidden
+	}
+	if len(expectedVersion) > 0 && expectedVersion[0] != issue.Version {
+		return nil, domain.ErrConflict
 	}
 
 	// IssueRepository.findStatusById(targetStatusId) -> targetStatus
@@ -203,7 +245,7 @@ func (s *IssueService) ChangeIssueStatus(ctx context.Context, issueID, targetSta
 	if err := issue.ChangeStatus(targetStatus); err != nil {
 		return nil, err
 	}
-	updated, err := s.repo.Save(ctx, issue)
+	updated, err := s.repo.SaveStatus(ctx, issue, user.ID)
 	if err != nil {
 		return nil, fmt.Errorf("save issue: %w", err)
 	}

@@ -350,9 +350,9 @@ type statusFixture struct {
 }
 
 var (
-	author   = &domain.User{ID: "alice", Role: &domain.Role{ID: "member"}}
-	tester   = &domain.User{ID: "quinn", Role: &domain.Role{ID: "qa"}}
-	stranger = &domain.User{ID: "carol", Role: &domain.Role{ID: "member"}}
+	author   = &domain.User{ID: "alice", Role: &domain.Role{ID: "member", Permissions: []domain.Permission{domain.ViewIssue}}}
+	tester   = &domain.User{ID: "quinn", Role: &domain.Role{ID: "qa", Permissions: []domain.Permission{domain.ViewIssue}}}
+	stranger = &domain.User{ID: "carol", Role: &domain.Role{ID: "member", Permissions: []domain.Permission{domain.ViewIssue}}}
 )
 
 // open -> done: role qa;  open -> review: the author;  review -> done: exists, but nobody may use it
@@ -369,7 +369,7 @@ func newStatusFixture() *statusFixture {
 
 	issue := &domain.Issue{
 		ID: "ISS-1", Name: "Original", Type: &domain.IssueType{ID: "bug"}, Author: &domain.User{ID: "alice"},
-		Status: open, Priority: &domain.Priority{ID: "high"}, StartDate: day("2026-11-01"), Version: "1",
+		Assignee: tester, Status: open, Priority: &domain.Priority{ID: "high"}, StartDate: day("2026-11-01"), Version: "1",
 	}
 	issues := newLCIssueRepo(log, issue)
 	issues.statuses = map[string]*domain.Status{
@@ -433,6 +433,9 @@ func TestChangeIssueStatus_Rejections(t *testing.T) {
 			assert.Nil(t, updated)
 			assert.Zero(t, f.issues.saves, "a rejected change is never saved")
 			wantLog := []string{getLifecycle[0], strings.Replace(getLifecycle[1], "%s", tc.target, 1), getLifecycle[2]}
+			if tc.user == stranger {
+				wantLog = wantLog[:1]
+			}
 			assert.Equal(t, wantLog, f.log.entries)
 		})
 	}
@@ -755,4 +758,8 @@ func TestSetTransitionRulesByID_ResolvesTheStatusesFirst(t *testing.T) {
 	_, err = f.svc.SetTransitionRulesByID(ctx, "nope", "done", "qa", false, admin())
 	assert.Contains(t, fieldsOf(t, err), "fromId")
 	assert.Nil(t, f.lifecycles.saved)
+}
+
+func (r *lcIssueRepo) SaveStatus(ctx context.Context, issue *domain.Issue, _ string) (*domain.Issue, error) {
+	return r.Save(ctx, issue)
 }

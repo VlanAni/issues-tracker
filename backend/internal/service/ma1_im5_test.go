@@ -600,3 +600,7 @@ func TestRegister_InfrastructureFailuresStopTheFlow(t *testing.T) {
 		})
 	}
 }
+
+func (r *mockIssueRepo) SaveStatus(ctx context.Context, issue *domain.Issue, _ string) (*domain.Issue, error) {
+	return r.Save(ctx, issue)
+}
