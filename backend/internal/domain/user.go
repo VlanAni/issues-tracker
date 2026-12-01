@@ -71,10 +71,7 @@ func (u *User) CheckPasswd(password string) bool {
 	if u == nil || u.PasswdHash == "" || password == "" {
 		return false
 	}
-	if err := bcrypt.CompareHashAndPassword([]byte(u.PasswdHash), []byte(password)); err == nil {
-		return true
-	}
-	return u.PasswdHash == "hashed:"+password
+	return bcrypt.CompareHashAndPassword([]byte(u.PasswdHash), []byte(password)) == nil
 }
 
 // NewUser is `new User(name, email, passwdHash, role)` from the MA-1 sequence diagram.

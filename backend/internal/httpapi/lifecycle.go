@@ -11,6 +11,7 @@ import (
 
 // LifecycleUseCases is the part of service.LifecycleService the handlers need.
 type LifecycleUseCases interface {
+	ReplaceTransitionRulesByID(context.Context, string, string, []string, bool, *domain.User) (*domain.TransitionRule, error)
 	DefineStatus(ctx context.Context, statusName string, user *domain.User) (*domain.Status, error)
 	DefineTransition(ctx context.Context, fromID, toID string, user *domain.User) (*domain.TransitionRule, error)
 	SetTransitionRulesByID(ctx context.Context, fromID, toID, roleID string, allowAuthor bool, user *domain.User) (*domain.TransitionRule, error)
@@ -26,8 +27,9 @@ type defineTransitionRequest struct {
 }
 
 type setTransitionRulesRequest struct {
-	RoleID      string `json:"roleId"`
-	AllowAuthor bool   `json:"allowAuthor"`
+	RoleIDs     []string `json:"roleIds"`
+	RoleID      string   `json:"roleId"`
+	AllowAuthor bool     `json:"allowAuthor"`
 }
 
 type transitionDTO struct {
@@ -116,8 +118,18 @@ func setTransitionRules(uc LifecycleUseCases) http.HandlerFunc {
 		if !decodeBody(w, r, &req) {
 			return
 		}
-		rule, err := uc.SetTransitionRulesByID(r.Context(), chi.URLParam(r, "fromId"), chi.URLParam(r, "toId"),
-			req.RoleID, req.AllowAuthor, user)
+		from, to := chi.URLParam(r, "fromId"), chi.URLParam(r, "toId")
+		var rule *domain.TransitionRule
+		var err error
+		if req.RoleIDs != nil {
+			if req.RoleID != "" {
+				writeError(w, domain.NewValidation("roleIds", "choose either roleIds or roleId"))
+				return
+			}
+			rule, err = uc.ReplaceTransitionRulesByID(r.Context(), from, to, req.RoleIDs, req.AllowAuthor, user)
+		} else {
+			rule, err = uc.SetTransitionRulesByID(r.Context(), from, to, req.RoleID, req.AllowAuthor, user)
+		}
 		if err != nil {
 			writeError(w, err)
 			return

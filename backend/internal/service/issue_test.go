@@ -146,7 +146,9 @@ func date(s string) *domain.Date {
 func userWith(id string, perms ...domain.Permission) *domain.User {
 	return &domain.User{ID: id, Name: id, Role: &domain.Role{ID: "r", Permissions: perms}}
 }
-func member() *domain.User { return userWith("alice", domain.CreateIssue) }
+func member() *domain.User {
+	return userWith("alice", domain.CreateIssue, domain.ViewIssue, domain.EditIssue)
+}
 func viewer() *domain.User { return userWith("vera", domain.ViewIssue) }
 
 func fieldsOf(t *testing.T, err error) map[string]string {
@@ -262,14 +264,14 @@ func TestFillAttributes_AccessRules(t *testing.T) {
 	_, err = svc.FillAttributes(ctx, "ISS-404", validAttrs(), member())
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 
-	_, err = svc.FillAttributes(ctx, "ISS-1", validAttrs(), userWith("carol", domain.CreateIssue))
+	_, err = svc.FillAttributes(ctx, "ISS-1", validAttrs(), userWith("carol", domain.EditIssue))
 	assert.ErrorIs(t, err, domain.ErrForbidden, "neither author nor assignee")
 	assert.Zero(t, repo.lookups, "access is checked before any attribute is looked up")
 	assert.Zero(t, repo.saves)
 
-	_, err = svc.FillAttributes(ctx, "ISS-1", validAttrs(), userWith("alice")) // author, no special permission needed
+	_, err = svc.FillAttributes(ctx, "ISS-1", validAttrs(), userWith("alice", domain.EditIssue)) // author with edit permission
 	assert.NoError(t, err)
-	_, err = svc.FillAttributes(ctx, "ISS-1", validAttrs(), userWith("bob")) // assignee
+	_, err = svc.FillAttributes(ctx, "ISS-1", validAttrs(), userWith("bob", domain.EditIssue)) // assignee
 	assert.NoError(t, err)
 }
 
@@ -475,4 +477,8 @@ func TestEditIssue_ValidatesAttributes(t *testing.T) {
 	badPriority.PriorityID = "unknown"
 	_, err = svc.EditIssue(context.Background(), "ISS-1", badPriority, "v1", userWith("alice", domain.EditIssue))
 	assert.Contains(t, fieldsOf(t, err), "priorityId")
+}
+
+func (r *fakeRepo) SaveStatus(ctx context.Context, issue *domain.Issue, _ string) (*domain.Issue, error) {
+	return r.Save(ctx, issue)
 }

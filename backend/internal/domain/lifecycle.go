@@ -8,6 +8,7 @@ import (
 
 // Lifecycle is the status graph of all issues: the statuses and the transitions allowed between them.
 type Lifecycle struct {
+	changes      []RuleChange
 	statuses     []*Status
 	rules        []*TransitionRule
 	allowedRoles []*Role
@@ -57,6 +58,7 @@ func (l *Lifecycle) AddTransitionRule(rule *TransitionRule) error {
 		return ErrTransitionExists
 	}
 	l.rules = append(l.rules, rule)
+	l.changes = append(l.changes, RuleChange{Rule: rule, Create: true})
 	return nil
 }
 
@@ -101,4 +103,27 @@ func (l *Lifecycle) CheckTransition(issue *Issue, user *User, target *Status) (b
 		return false, ErrForbidden
 	}
 	return true, nil
+}
+
+type RuleChange struct {
+	Rule    *TransitionRule
+	Create  bool
+	Replace bool
+	Roles   []*Role
+}
+
+func (l *Lifecycle) Changes() []RuleChange { return slices.Clone(l.changes) }
+
+func (l *Lifecycle) ConfigureRule(rule *TransitionRule, roles []*Role, allowAuthor, replace bool) {
+	if replace {
+		for _, role := range rule.GetAllowedRoles() {
+			rule.RemoveRole(role)
+		}
+	}
+	for _, role := range roles {
+		rule.AddRole(role)
+		l.SetAllowedRole(role)
+	}
+	rule.SetAllowAuthor(allowAuthor)
+	l.changes = append(l.changes, RuleChange{Rule: rule, Roles: slices.Clone(roles), Replace: replace})
 }

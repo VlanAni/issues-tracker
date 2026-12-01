@@ -211,7 +211,7 @@ func TestSetTransitionRules_Rejections(t *testing.T) {
 
 // ================================================================ LC-4 / LC-5 change issue status
 
-func TestChangeIssueStatus_OnlyTheRuleDecides(t *testing.T) {
+func TestChangeIssueStatus_RequiresVisibilityAndTransitionRule(t *testing.T) {
 	e := newEnv(t)
 	created := e.newIssue(t) // alice's issue, status open
 	require.Equal(t, "open", created.Status.ID)
@@ -222,7 +222,10 @@ func TestChangeIssueStatus_OnlyTheRuleDecides(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, status)
 	assert.Equal(t, "open", e.storedStatus(t, created.ID))
 
-	// quinn (qa) may move any issue, although he has no permission at all and is neither author nor assignee
+	// QA alone does not make a private card visible.
+	status, _ = e.changeStatus(t, "quinn", created.ID, "done")
+	require.Equal(t, http.StatusForbidden, status)
+	assignQA(t, e, created.ID)
 	status, raw := e.changeStatus(t, "quinn", created.ID, "done")
 	require.Equal(t, http.StatusOK, status, string(raw))
 	got := decodeIssue(t, raw)
@@ -272,6 +275,7 @@ func TestChangeIssueStatus_ATransitionNobodyMayUse(t *testing.T) {
 func TestChangeIssueStatus_InputProblems(t *testing.T) {
 	e := newEnv(t)
 	created := e.newIssue(t)
+	assignQA(t, e, created.ID)
 	e.allowTransition(t, "open", "done", "qa", false)
 
 	status, _ := e.changeStatus(t, "", created.ID, "done")
@@ -297,6 +301,7 @@ func TestChangeIssueStatus_InputProblems(t *testing.T) {
 func TestChangeIssueStatus_ConcurrentRequestsMoveTheIssueOnce(t *testing.T) {
 	e := newEnv(t)
 	created := e.newIssue(t)
+	assignQA(t, e, created.ID)
 	e.allowTransition(t, "open", "done", "qa", false)
 
 	const n = 6
@@ -404,6 +409,7 @@ func TestEditIssue_ConcurrentEditsOfTheSameVersionHaveOneWinner(t *testing.T) {
 func TestEditIssue_AStatusChangeMakesOlderCopiesStale(t *testing.T) {
 	e := newEnv(t)
 	created := e.newIssue(t) // alice opens it at created.Version
+	assignQA(t, e, created.ID)
 	e.allowTransition(t, "open", "done", "qa", false)
 	status, _ := e.changeStatus(t, "quinn", created.ID, "done")
 	require.Equal(t, http.StatusOK, status)
@@ -536,4 +542,9 @@ func TestStatusRepo_SaveAssignsTheIDInPlaceAndRenames(t *testing.T) {
 	saved.Name = "Open" // taken by another status
 	_, err = statuses.Save(ctx, saved)
 	assert.ErrorIs(t, err, domain.ErrStatusExists)
+}
+
+func assignQA(t *testing.T, e *env, issueID string) {
+	t.Helper()
+	e.admin.MustExec("UPDATE Issue SET assignee=(SELECT `key` FROM Users WHERE id='quinn') WHERE id=?", issueID)
 }
