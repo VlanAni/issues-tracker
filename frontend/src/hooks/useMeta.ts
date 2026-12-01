@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { getAuthToken } from '../api/client';
 import { ISSUE_TYPES, PRIORITIES, STATUSES, USERS } from '../config/references';
 import { Ref } from '../types/issue';
 
@@ -25,7 +26,7 @@ export function useMeta(): MetaData {
     if (import.meta.env.MODE === 'test') return;
     let active = true;
     const headers: Record<string, string> = {};
-    const token = localStorage.getItem('auth_token');
+    const token = getAuthToken();
     if (token) headers.Authorization = `Bearer ${token}`;
 
     fetch('/api/meta', { headers, credentials: 'include' })

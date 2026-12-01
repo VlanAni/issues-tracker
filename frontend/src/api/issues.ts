@@ -1,39 +1,10 @@
 import {
-  ApiError,
   CreateIssuePayload,
   EditIssuePayload,
   FillAttributesPayload,
   Issue,
 } from '../types/issue';
-
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const headers = new Headers(init.headers);
-  if (init.body && !headers.has('Content-Type')) {
-    headers.set('Content-Type', 'application/json');
-  }
-  const token = localStorage.getItem('auth_token');
-  if (token && !headers.has('Authorization')) {
-    headers.set('Authorization', `Bearer ${token}`);
-  }
-
-  const resp = await fetch(path, {
-    ...init,
-    headers,
-    credentials: 'include',
-  });
-
-  const text = await resp.text();
-  const data = text ? JSON.parse(text) : null;
-
-  if (!resp.ok) {
-    throw new ApiError(
-      resp.status,
-      data?.error || `Request failed with status ${resp.status}`,
-      data?.fields,
-    );
-  }
-  return data as T;
-}
+import { request } from './client';
 
 // IM-1: Create Issue
 export function createIssue(payload: CreateIssuePayload): Promise<Issue> {
@@ -70,7 +41,7 @@ export function getIssue(id: string): Promise<Issue> {
   });
 }
 
-// IM-4: Edit issue
+// IM-4 / MA-5: Edit issue with optimistic locking version
 export function editIssue(id: string, payload: EditIssuePayload): Promise<Issue> {
   return request<Issue>(`/api/issues/${encodeURIComponent(id)}`, {
     method: 'PATCH',
@@ -94,10 +65,10 @@ export function deleteIssue(id: string): Promise<{ deleted: boolean }> {
   });
 }
 
-// Для кнопки Apply New Status на экране просмотра задачи (IM-3)
-export function changeIssueStatus(id: string, statusId: string): Promise<Issue> {
+// LC-4 / MA-5: Change issue status with optional optimistic locking version
+export function changeIssueStatus(id: string, statusId: string, version?: string): Promise<Issue> {
   return request<Issue>(`/api/issues/${encodeURIComponent(id)}/status`, {
     method: 'POST',
-    body: JSON.stringify({ statusId }),
+    body: JSON.stringify(version ? { statusId, version } : { statusId }),
   });
 }
