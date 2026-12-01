@@ -85,27 +85,6 @@ func (m *woSprintRepo) Save(_ context.Context, s *domain.Sprint) (*domain.Sprint
 	return s, nil
 }
 
-type woBoardRepo struct {
-	log    *callLog
-	boards map[string]*domain.Board
-	saved  *domain.Board
-}
-
-func (m *woBoardRepo) FindByUser(_ context.Context, u *domain.User) (*domain.Board, error) {
-	m.log.add("BoardRepository.FindByUser(%s)", u.GetID())
-	b, ok := m.boards[u.GetID()]
-	if !ok {
-		return nil, domain.ErrNotFound
-	}
-	return b, nil
-}
-func (m *woBoardRepo) Save(_ context.Context, b *domain.Board) (*domain.Board, error) {
-	m.log.add("BoardRepository.Save(%s)", b.UserID)
-	m.saved = b
-	m.boards[b.UserID] = b
-	return b, nil
-}
-
 // ================================================================ LC-5 VerifyTransition
 
 func TestVerifyTransition_FollowsSequenceDiagram(t *testing.T) {
@@ -226,89 +205,42 @@ func TestLinkIssueToSprint_RejectsDuplicateOrClosed(t *testing.T) {
 
 // ================================================================ WO-3, WO-4, WO-5 Board
 
-func TestViewBoard_FollowsSequenceDiagram(t *testing.T) {
-	log := &callLog{}
-	alice, bob, carol := &domain.User{ID: "alice"}, &domain.User{ID: "bob"}, &domain.User{ID: "carol"}
-	open, done := &domain.Status{ID: "open", Name: "Open"}, &domain.Status{ID: "done", Name: "Done"}
-
-	i1 := &domain.Issue{ID: "ISS-1", Author: alice, Status: open}
-	i2 := &domain.Issue{ID: "ISS-2", Author: bob, Assignee: alice, Status: done}
-	i3 := &domain.Issue{ID: "ISS-3", Author: bob, Assignee: carol, Status: open} // not accessible by alice
-
-	issues := &woIssueRepo{log: log, all: []*domain.Issue{i1, i2, i3}}
-	boards := &woBoardRepo{log: log, boards: map[string]*domain.Board{}}
-	svc := service.NewBoardService(boards, issues, nil)
-
-	cols, err := svc.ViewBoard(ctx, alice)
-
-	require.NoError(t, err)
-	assert.Len(t, cols["Open"], 1)
-	assert.Equal(t, "ISS-1", cols["Open"][0].ID)
-	assert.Len(t, cols["Done"], 1)
-	assert.Equal(t, "ISS-2", cols["Done"][0].ID)
-	assert.Equal(t, []string{
-		"IssueRepository.FindAll",
-		"BoardRepository.Save(alice)",
-	}, log.entries)
+type boardReader struct {
+	result                 []*domain.Issue
+	user, assignee, sprint string
 }
 
-func TestFilterBoard_FollowsSequenceDiagram(t *testing.T) {
-	log := &callLog{}
-	alice, bob := &domain.User{ID: "alice"}, &domain.User{ID: "bob"}
-	open := &domain.Status{ID: "open", Name: "Open"}
-
-	i1 := &domain.Issue{ID: "ISS-1", Author: alice, Assignee: bob, Status: open}
-	i2 := &domain.Issue{ID: "ISS-2", Author: alice, Assignee: alice, Status: open}
-	i3 := &domain.Issue{ID: "ISS-3", Author: alice, Assignee: bob, Status: open}
-
-	board := domain.NewBoard("alice", []*domain.Issue{i1, i2, i3})
-	sprint := domain.RestoreSprint("SPR-1", "Sprint 1", day("2026-10-26"), nil, false, []*domain.Issue{i1, i2})
-
-	boards := &woBoardRepo{log: log, boards: map[string]*domain.Board{"alice": board}}
-	sprints := &woSprintRepo{log: log, byID: map[string]*domain.Sprint{"SPR-1": sprint}}
-	svc := service.NewBoardService(boards, nil, sprints)
-
-	cols, err := svc.FilterBoard(ctx, "bob", "SPR-1", alice)
-
-	require.NoError(t, err)
-	require.Len(t, cols["Open"], 1)
-	assert.Equal(t, "ISS-1", cols["Open"][0].ID)
-	assert.Equal(t, []string{
-		"BoardRepository.FindByUser(alice)",
-		"SprintRepository.FindByID(SPR-1)",
-		"BoardRepository.Save(alice)",
-	}, log.entries)
+func (r *boardReader) FindVisible(_ context.Context, user, assignee, sprint string) ([]*domain.Issue, error) {
+	r.user, r.assignee, r.sprint = user, assignee, sprint
+	return r.result, nil
 }
 
-func TestSortBoard_OrdersAndPlacesEmptyValuesLast(t *testing.T) {
-	log := &callLog{}
-	alice := &domain.User{ID: "alice"}
-	open := &domain.Status{ID: "open", Name: "Open"}
-	d1, d2 := day("2026-10-15"), day("2026-10-25")
-
-	iNoDue := &domain.Issue{ID: "ISS-1", Status: open, Priority: &domain.Priority{Name: "High"}, DueDate: nil}
-	iLate := &domain.Issue{ID: "ISS-2", Status: open, Priority: &domain.Priority{Name: "Low"}, DueDate: &d2}
-	iEarly := &domain.Issue{ID: "ISS-3", Status: open, Priority: &domain.Priority{Name: "Medium"}, DueDate: &d1}
-
-	board := domain.NewBoard("alice", []*domain.Issue{iNoDue, iLate, iEarly})
-	boards := &woBoardRepo{log: log, boards: map[string]*domain.Board{"alice": board}}
-	issues := &woIssueRepo{log: log}
-	svc := service.NewBoardService(boards, issues, nil)
-
-	// Sort by dueDate ascending: earliest first, nil dueDate at the end
+func TestBoardRefreshesVisibleCardsAndKeepsLegacyFilter(t *testing.T) {
+	alice := userWith("alice", domain.ViewIssue)
+	open := &domain.Status{Name: "Open"}
+	early, late := day("2026-10-15"), day("2026-10-25")
+	reader := &boardReader{result: []*domain.Issue{{ID: "gone", Status: open}}}
+	svc := service.NewBoardService(reader)
+	_, err := svc.FilterBoard(ctx, "bob", "SPR-1", alice)
+	require.NoError(t, err)
+	reader.result = []*domain.Issue{{ID: "unset", Status: open}, {ID: "late", DueDate: &late, Status: open}, {ID: "early", DueDate: &early, Status: open}}
 	cols, err := svc.SortBoard(ctx, "dueDate", "asc", alice)
 	require.NoError(t, err)
+	assert.Equal(t, "alice", reader.user)
+	assert.Equal(t, "bob", reader.assignee)
+	assert.Equal(t, "SPR-1", reader.sprint)
 	require.Len(t, cols["Open"], 3)
-	assert.Equal(t, []string{"ISS-3", "ISS-2", "ISS-1"}, []string{
-		cols["Open"][0].ID, cols["Open"][1].ID, cols["Open"][2].ID,
-	})
-	assert.Equal(t, []string{
-		"BoardRepository.FindByUser(alice)",
-		"IssueRepository.FindAllSorted(dueDate, asc)",
-		"BoardRepository.Save(alice)",
-	}, log.entries)
-
-	// Invalid attribute returns validation error
+	assert.Equal(t, "early", cols["Open"][0].ID)
+	assert.Equal(t, "unset", cols["Open"][2].ID)
+	_, err = svc.ViewBoard(ctx, alice)
+	require.NoError(t, err)
+	assert.Empty(t, reader.sprint)
 	_, err = svc.SortBoard(ctx, "unknownField", "asc", alice)
 	assert.Contains(t, fieldsOf(t, err), "attribute")
+	_, err = svc.ViewBoard(ctx, userWith("alice"))
+	assert.ErrorIs(t, err, domain.ErrForbidden)
+}
+
+func (r *woIssueRepo) SaveStatus(ctx context.Context, issue *domain.Issue, _ string) (*domain.Issue, error) {
+	return r.Save(ctx, issue)
 }

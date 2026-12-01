@@ -152,3 +152,8 @@ func (d *Date) Scan(src any) error {
 func (d Date) Value() (driver.Value, error) {
 	return d.Format(dateLayout), nil
 }
+
+type Reference struct {
+	ID   string `json:"id" db:"id"`
+	Name string `json:"name" db:"name"`
+}

@@ -2,138 +2,81 @@ package service
 
 import (
 	"context"
-	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/maket12/issues-tracker/backend/internal/domain"
 )
 
-// BoardRepository persists each user's current board state (WO-3 .. WO-5).
-type BoardRepository interface {
-	FindByUser(ctx context.Context, user *domain.User) (*domain.Board, error)
-	Save(ctx context.Context, board *domain.Board) (*domain.Board, error)
+// BoardQuery describes one board request. The primary endpoint needs no previous request.
+type BoardQuery struct {
+	AssigneeID, SprintID string
+	Attribute, Direction string
 }
 
-// BoardService implements WO-3 (View board), WO-4 (Filter board) and WO-5 (Sort board).
+type BoardIssueReader interface {
+	FindVisible(ctx context.Context, userID, assigneeID, sprintID string) ([]*domain.Issue, error)
+}
+
 type BoardService struct {
-	boards  BoardRepository
-	issues  IssueRepository
-	sprints SprintRepository
+	issues BoardIssueReader
+	mu     sync.RWMutex
+	// Only legacy /filter followed by /sort needs to remember a selection.
+	selection map[string]BoardQuery
 }
 
-func NewBoardService(boards BoardRepository, issues IssueRepository, sprints SprintRepository) *BoardService {
-	return &BoardService{boards: boards, issues: issues, sprints: sprints}
+func NewBoardService(issues BoardIssueReader) *BoardService {
+	return &BoardService{issues: issues, selection: make(map[string]BoardQuery)}
 }
 
-// ViewBoard implements WO-3: viewBoard(user).
+func (s *BoardService) QueryBoard(ctx context.Context, q BoardQuery, user *domain.User) (map[string][]*domain.Issue, error) {
+	if user == nil {
+		return nil, domain.ErrUnauthorized
+	}
+	if !user.HasPermission(domain.ViewIssue) {
+		return nil, domain.ErrForbidden
+	}
+	issues, err := s.issues.FindVisible(ctx, user.ID, strings.TrimSpace(q.AssigneeID), strings.TrimSpace(q.SprintID))
+	if err != nil {
+		return nil, err
+	}
+	board := domain.NewBoard(user.ID, issues)
+	if q.Attribute != "" || q.Direction != "" {
+		if _, err := board.SortBy(q.Attribute, q.Direction); err != nil {
+			return nil, err
+		}
+	}
+	return board.GetColumns(), nil
+}
+
 func (s *BoardService) ViewBoard(ctx context.Context, user *domain.User) (map[string][]*domain.Issue, error) {
-	if user == nil {
-		return nil, domain.ErrUnauthorized
-	}
-
-	// IssueRepository.findAll() -> allIssues
-	allIssues, err := s.issues.FindAll(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("find all issues: %w", err)
-	}
-
-	// loop [for each issue in allIssues]: isAccessibleBy(user), getStatus().getName()
-	accessible := make([]*domain.Issue, 0, len(allIssues))
-	for _, issue := range allIssues {
-		if issue == nil || !issue.IsAccessibleBy(user) {
-			continue
-		}
-		_ = issue.GetStatus().GetName()
-		accessible = append(accessible, issue)
-	}
-
-	// new Board(accessibleIssues), board.getColumns() -> columnsByStatus
-	board := domain.NewBoard(user.GetID(), accessible)
-	columns := board.GetColumns()
-
-	// BoardRepository.save(board) -> savedBoard
-	if _, err := s.boards.Save(ctx, board); err != nil {
-		return nil, fmt.Errorf("save board: %w", err)
-	}
-	return columns, nil
+	return s.FilterBoard(ctx, "", "", user)
 }
 
-// FilterBoard implements WO-4: filterBoard(assigneeId, sprintId, user).
 func (s *BoardService) FilterBoard(ctx context.Context, assigneeID, sprintID string, user *domain.User) (map[string][]*domain.Issue, error) {
-	if user == nil {
-		return nil, domain.ErrUnauthorized
-	}
-
-	// BoardRepository.findByUser(user) -> board
-	board, err := s.boards.FindByUser(ctx, user)
-	if err != nil {
-		return nil, fmt.Errorf("find board: %w", err)
-	}
-
-	assigneeID = strings.TrimSpace(assigneeID)
-	sprintID = strings.TrimSpace(sprintID)
-
-	// SprintRepository.findById(sprintId) -> sprint (when sprint filter is selected)
-	var sprint *domain.Sprint
-	if sprintID != "" {
-		sprint, err = s.sprints.FindByID(ctx, sprintID)
-		if err != nil {
-			return nil, fmt.Errorf("find sprint: %w", err)
+	q := BoardQuery{AssigneeID: assigneeID, SprintID: sprintID}
+	columns, err := s.QueryBoard(ctx, q, user)
+	if err == nil {
+		s.mu.Lock()
+		if assigneeID == "" && sprintID == "" {
+			delete(s.selection, user.ID)
+		} else {
+			s.selection[user.ID] = q
 		}
+		s.mu.Unlock()
 	}
-
-	// board.applyFilter(filterFunc) -> filteredIssues
-	board.ApplyFilter(func(issue *domain.Issue) bool {
-		if assigneeID != "" {
-			assignee := issue.GetAssignee()
-			if assignee == nil || assignee.GetID() != assigneeID {
-				return false
-			}
-		}
-		if sprint != nil && !sprint.Contains(issue) {
-			return false
-		}
-		return true
-	})
-
-	// board.getColumns() -> filteredColumns
-	columns := board.GetColumns()
-
-	// BoardRepository.save(board) -> updatedBoard
-	if _, err := s.boards.Save(ctx, board); err != nil {
-		return nil, fmt.Errorf("save board: %w", err)
-	}
-	return columns, nil
+	return columns, err
 }
-
-// SortBoard implements WO-5: sortBoard(attribute, direction, user).
 func (s *BoardService) SortBoard(ctx context.Context, attribute, direction string, user *domain.User) (map[string][]*domain.Issue, error) {
 	if user == nil {
 		return nil, domain.ErrUnauthorized
 	}
-
-	// BoardRepository.findByUser(user) -> board
-	board, err := s.boards.FindByUser(ctx, user)
-	if err != nil {
-		return nil, fmt.Errorf("find board: %w", err)
+	if strings.TrimSpace(attribute) == "" {
+		return nil, domain.NewValidation("attribute", "is required")
 	}
-
-	// board.sortBy(attribute, direction) -> sortedIssues
-	if _, err := board.SortBy(attribute, direction); err != nil {
-		return nil, err
-	}
-
-	// board.getColumns() -> sortedColumns
-	columns := board.GetColumns()
-
-	// IssueRepository.findAllSorted(attribute, direction) -> persistedOrder
-	if _, err := s.issues.FindAllSorted(ctx, attribute, direction); err != nil {
-		return nil, fmt.Errorf("find all sorted issues: %w", err)
-	}
-
-	// BoardRepository.save(board) -> updatedBoard
-	if _, err := s.boards.Save(ctx, board); err != nil {
-		return nil, fmt.Errorf("save board: %w", err)
-	}
-	return columns, nil
+	s.mu.RLock()
+	q := s.selection[user.ID]
+	s.mu.RUnlock()
+	q.Attribute, q.Direction = attribute, direction
+	return s.QueryBoard(ctx, q, user)
 }

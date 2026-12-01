@@ -36,6 +36,19 @@ services:
       - "-database=mysql://${MIGRATOR_USER}:${MIGRATOR_PASSWORD}@tcp(db:3306)/${MYSQL_DATABASE}?multiStatements=true"
       - "up"
 
+  api:
+    build: ./backend
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      DB_ADDR: db:3306
+      MYSQL_DATABASE: ${MYSQL_DATABASE:?set MYSQL_DATABASE in .env}
+      APP_USER: ${APP_USER:?set APP_USER in .env}
+      APP_PASSWORD: ${APP_PASSWORD:?set APP_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:8080:8080"
+
   migrate-down:
     <<: *migrate
     profiles: ["tools"]

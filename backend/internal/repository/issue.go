@@ -315,3 +315,62 @@ func rowsToIssues(rows []issueRow) []*domain.Issue {
 	}
 	return issues
 }
+
+// FindVisible filters in SQL so other users' cards never enter the board result.
+func (r *IssueRepo) FindVisible(ctx context.Context, userID, assigneeID, sprintID string) ([]*domain.Issue, error) {
+	query := issueSelect + "WHERE (au.id = ? OR asg.id = ?)"
+	args := []any{userID, userID}
+	if assigneeID != "" {
+		query += " AND asg.id = ?"
+		args = append(args, assigneeID)
+	}
+	if sprintID != "" {
+		query += " AND EXISTS (SELECT 1 FROM SprintAssignments sa JOIN Sprints sp ON sp.`key`=sa.Sprintskey WHERE sa.Issuekey=i.`key` AND sp.id=?)"
+		args = append(args, sprintID)
+	}
+	var rows []issueRow
+	if err := r.db.SelectContext(ctx, &rows, query+" ORDER BY i.`key`", args...); err != nil {
+		return nil, translate(err)
+	}
+	return rowsToIssues(rows), nil
+}
+
+// SaveStatus checks the current grant and issue version in the UPDATE itself. A concurrent
+// role, rule or card change after the service's initial checks cannot authorize a stale save.
+func (r *IssueRepo) SaveStatus(ctx context.Context, issue *domain.Issue, actorID string) (*domain.Issue, error) {
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	version, err := randomHex(8)
+	if err != nil {
+		return nil, err
+	}
+	const update = "UPDATE Issue i JOIN Users actor ON actor.id=? JOIN Statuses target ON target.id=? " +
+		"JOIN TransitionRules tr ON tr.`from`=i.status AND tr.`to`=target.`key` " +
+		"LEFT JOIN TransitionRules_Roles grantRole ON grantRole.TransitionRulekey=tr.`key` AND grantRole.Rolekey=actor.role " +
+		"SET i.status=target.`key`, i.version=? WHERE i.id=? AND i.version=? " +
+		"AND (i.author=actor.`key` OR i.assignee=actor.`key`) " +
+		"AND EXISTS (SELECT 1 FROM RolesPermissions rp WHERE rp.role=actor.role AND rp.permission=?) " +
+		"AND ((tr.allowAuthor AND i.author=actor.`key`) OR grantRole.Rolekey IS NOT NULL)"
+	res, err := tx.ExecContext(ctx, update, actorID, issue.Status.ID, version, issue.ID, issue.Version, domain.ViewIssue)
+	if err != nil {
+		return nil, translate(err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return nil, err
+	}
+	if n == 0 {
+		return nil, domain.ErrConflict
+	}
+	saved, err := findIssue(ctx, tx, issue.ID)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return saved, nil
+}

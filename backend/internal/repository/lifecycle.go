@@ -2,6 +2,8 @@ package repository
 
 import (
 	"context"
+	"errors"
+	"github.com/go-sql-driver/mysql"
 
 	"github.com/jmoiron/sqlx"
 
@@ -18,9 +20,8 @@ func (r *LifecycleRepo) GetLifecycle(ctx context.Context) (*domain.Lifecycle, er
 	return loadLifecycle(ctx, r.db)
 }
 
-const upsertRuleSQL = "INSERT INTO TransitionRules (`from`, `to`, allowAuthor) VALUES (" +
-	"(SELECT `key` FROM Statuses WHERE id = ?), (SELECT `key` FROM Statuses WHERE id = ?), ?) AS new " +
-	"ON DUPLICATE KEY UPDATE allowAuthor = new.allowAuthor"
+const createRuleSQL = "INSERT INTO TransitionRules (`from`, `to`, allowAuthor) VALUES (" +
+	"(SELECT `key` FROM Statuses WHERE id = ?), (SELECT `key` FROM Statuses WHERE id = ?), ?)"
 
 const ruleKeySQL = "SELECT `key` FROM TransitionRules " +
 	"WHERE `from` = (SELECT `key` FROM Statuses WHERE id = ?) AND `to` = (SELECT `key` FROM Statuses WHERE id = ?)"
@@ -29,9 +30,7 @@ const ruleKeySQL = "SELECT `key` FROM TransitionRules " +
 const linkRoleSQL = "INSERT INTO TransitionRules_Roles (TransitionRulekey, Rolekey) VALUES (" +
 	"?, (SELECT `key` FROM Roles WHERE id = ?)) AS new ON DUPLICATE KEY UPDATE Rolekey = new.Rolekey"
 
-// Save writes every transition of the lifecycle (creating it or updating its allowAuthor flag) and links
-// its roles, all in one transaction, and returns the lifecycle as stored. Statuses must already exist.
-// It never deletes: see service.LifecycleRepository.
+// Save commits the edited rules and returns the resulting graph.
 func (r *LifecycleRepo) Save(ctx context.Context, lifecycle *domain.Lifecycle) (*domain.Lifecycle, error) {
 	tx, err := r.db.BeginTxx(ctx, nil)
 	if err != nil {
@@ -39,15 +38,34 @@ func (r *LifecycleRepo) Save(ctx context.Context, lifecycle *domain.Lifecycle) (
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	for _, rule := range lifecycle.GetRules() {
-		if _, err := tx.ExecContext(ctx, upsertRuleSQL, rule.From.ID, rule.To.ID, rule.AllowsAuthor()); err != nil {
-			return nil, translate(err)
+	for _, change := range lifecycle.Changes() {
+		rule := change.Rule
+		roles := change.Roles
+		if change.Create {
+			if _, err := tx.ExecContext(ctx, createRuleSQL, rule.From.ID, rule.To.ID, rule.AllowsAuthor()); err != nil {
+				var me *mysql.MySQLError
+				if errors.As(err, &me) && me.Number == 1062 {
+					return nil, domain.ErrTransitionExists
+				}
+				return nil, translate(err)
+			}
+			roles = rule.GetAllowedRoles()
 		}
 		var ruleKey int64
-		if err := tx.GetContext(ctx, &ruleKey, ruleKeySQL, rule.From.ID, rule.To.ID); err != nil {
+		if err := tx.GetContext(ctx, &ruleKey, ruleKeySQL+" FOR UPDATE", rule.From.ID, rule.To.ID); err != nil {
 			return nil, translate(err)
 		}
-		for _, role := range rule.GetAllowedRoles() {
+		if !change.Create {
+			if _, err := tx.ExecContext(ctx, "UPDATE TransitionRules SET allowAuthor=? WHERE `key`=?", rule.AllowsAuthor(), ruleKey); err != nil {
+				return nil, err
+			}
+		}
+		if change.Replace {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM TransitionRules_Roles WHERE TransitionRulekey=?", ruleKey); err != nil {
+				return nil, err
+			}
+		}
+		for _, role := range roles {
 			if _, err := tx.ExecContext(ctx, linkRoleSQL, ruleKey, role.ID); err != nil {
 				return nil, translate(err)
 			}
