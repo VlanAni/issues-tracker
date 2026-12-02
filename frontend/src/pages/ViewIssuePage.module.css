@@ -54,8 +54,23 @@
   border-radius: 4px;
   padding: 12px;
   min-height: 70px;
-  white-space: pre-wrap;
   background: #fafafa;
+}
+
+.descriptionBox table {
+  border-collapse: collapse;
+  margin: 8px 0;
+}
+
+.descriptionBox th,
+.descriptionBox td {
+  border: 1px solid #4b5563;
+  padding: 4px 8px;
+}
+
+.descriptionBox img {
+  max-width: 100%;
+  height: auto;
 }
 
 .footer {

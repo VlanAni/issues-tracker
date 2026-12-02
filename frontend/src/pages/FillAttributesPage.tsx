@@ -22,39 +22,39 @@ export function FillAttributesPage() {
   const [dueDate, setDueDate] = useState('');
 
   const [saving, setSaving] = useState(false);
+  const [conflict, setConflict] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
-  const applyIssue = (issue: Issue) => {
+ const applyIssue = (issue: Issue) => {
     setName(issue.name);
     setTypeId(issue.type.id);
     setPriorityId(issue.priority.id);
     setAssigneeId(issue.assignee?.id ?? '');
     setStartDate(issue.startDate);
     setDueDate(issue.dueDate ?? '');
+    setConflict(false);
     setValidationError(null);
     setFieldErrors({});
   };
 
-  useEffect(() => {
-    let active = true;
+  const loadIssue = async () => {
     setLoading(true);
-    getIssue(id)
-      .then((issue) => {
-        if (!active) return;
-        setOriginal(issue);
-        applyIssue(issue);
-      })
-      .catch((err) => {
-        if (!active) return;
-        setLoadError(err instanceof ApiError ? err.message : 'Failed to load issue');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
+    setLoadError(null);
+    try {
+      const issue = await getIssue(id);
+      setOriginal(issue);
+      applyIssue(issue);
+    } catch (err) {
+      setLoadError(err instanceof ApiError ? err.message : 'Failed to load issue');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadIssue();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
   const handleReset = () => {
@@ -64,6 +64,7 @@ export function FillAttributesPage() {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setValidationError(null);
+    setConflict(false);
     setFieldErrors({});
 
     if (dueDate && startDate && dueDate < startDate) {
@@ -83,12 +84,16 @@ export function FillAttributesPage() {
         priorityId,
         startDate,
         dueDate: dueDate || null,
+        version: original?.version ?? '',
       });
       setOriginal(updated);
       navigate(`/issues/${updated.id}`);
     } catch (err) {
       if (err instanceof ApiError) {
-        if (err.fields) {
+        if (err.status === 409) {
+          setConflict(true);
+          setValidationError('Conflict: this issue was modified by another user. Please reload before saving.');
+        } else if (err.fields) {
           setFieldErrors(err.fields);
           setValidationError(Object.values(err.fields).join('; '));
         } else {
@@ -102,8 +107,16 @@ export function FillAttributesPage() {
     }
   };
 
-  if (loading) return <div className={styles.card}>Loading issue...</div>;
-  if (loadError) return <div className={styles.card}>{loadError}</div>;
+  if (loading || meta.loading) return <div className={styles.card}>Loading issue...</div>;
+  if (loadError || meta.error) {
+    return (
+      <div className={styles.card}>
+        <div className={styles.errorBox} role="alert">
+          {loadError ?? meta.error}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <form className={styles.card} onSubmit={handleSubmit} noValidate>
@@ -194,10 +207,16 @@ export function FillAttributesPage() {
 
       {validationError && (
         <div className={styles.errorBox} role="alert">
-          <strong>Validation Error:</strong> {validationError}
+          <strong>{conflict ? 'Conflict:' : 'Validation Error:'}</strong> {validationError}
+          {conflict && (
+            <div style={{ marginTop: 8 }}>
+              <button type="button" className={styles.btn} onClick={() => void loadIssue()}>
+                Discard My Changes &amp; Refresh
+              </button>
+            </div>
+          )}
         </div>
       )}
-
       <div className={styles.actions}>
         <button type="button" className={styles.btn} onClick={handleReset} disabled={saving}>
           Reset Values

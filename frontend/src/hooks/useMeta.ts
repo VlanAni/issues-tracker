@@ -1,6 +1,5 @@
-import { useEffect, useState } from 'react';
-import { ISSUE_TYPES, PRIORITIES, STATUSES, USERS } from '../config/references';
-import { Ref } from '../types/issue';
+import { useCallback, useEffect, useState } from 'react';
+import { ApiError, Ref } from '../types/issue';
 
 export interface MetaData {
   currentUserName: string;
@@ -8,44 +7,92 @@ export interface MetaData {
   priorities: Ref[];
   statuses: Ref[];
   users: Ref[];
+  loading: boolean;
+  error: string | null;
+  reload: () => void;
 }
 
-const fallbackMeta: MetaData = {
-  currentUserName: 'Current User (Auto)',
-  types: ISSUE_TYPES,
-  priorities: PRIORITIES,
-  statuses: STATUSES,
-  users: USERS,
-};
+function getAuthToken(): string | null {
+  try {
+    return typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function'
+      ? localStorage.getItem('auth_token')
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchJson<T>(path: string): Promise<T> {
+  const headers: Record<string, string> = {};
+  const token = getAuthToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const resp = await fetch(path, { headers, credentials: 'include' });
+  const text = await resp.text();
+  const data = text ? JSON.parse(text) : null;
+
+  if (!resp.ok) {
+    throw new ApiError(
+      resp.status,
+      data?.error || `Failed to load ${path} (HTTP ${resp.status})`,
+      data?.fields,
+    );
+  }
+  return data as T;
+}
 
 export function useMeta(): MetaData {
-  const [meta, setMeta] = useState<MetaData>(fallbackMeta);
+  const [currentUserName, setCurrentUserName] = useState('');
+  const [types, setTypes] = useState<Ref[]>([]);
+  const [priorities, setPriorities] = useState<Ref[]>([]);
+  const [statuses, setStatuses] = useState<Ref[]>([]);
+  const [users, setUsers] = useState<Ref[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
+
+  const reload = useCallback(() => {
+    setTick((n) => n + 1);
+  }, []);
 
   useEffect(() => {
-    if (import.meta.env.MODE === 'test') return;
     let active = true;
-    const headers: Record<string, string> = {};
-    const token = localStorage.getItem('auth_token');
-    if (token) headers.Authorization = `Bearer ${token}`;
+    setLoading(true);
+    setError(null);
 
-    fetch('/api/meta', { headers, credentials: 'include' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!active || !data) return;
-        setMeta({
-          currentUserName: data.currentUser?.name ?? fallbackMeta.currentUserName,
-          types: data.types?.length ? data.types : fallbackMeta.types,
-          priorities: data.priorities?.length ? data.priorities : fallbackMeta.priorities,
-          statuses: data.statuses?.length ? data.statuses : fallbackMeta.statuses,
-          users: data.users?.length ? data.users : fallbackMeta.users,
-        });
+    Promise.all([
+      fetchJson<Ref[]>('/api/issue-types'),
+      fetchJson<Ref[]>('/api/priorities'),
+      fetchJson<Ref[]>('/api/users'),
+      fetchJson<{ statuses: Ref[] }>('/api/lifecycle'),
+      fetchJson<{ name: string }>('/api/auth/me'),
+    ])
+      .then(([issueTypes, prios, userList, lifecycle, me]) => {
+        if (!active) return;
+        setTypes(issueTypes ?? []);
+        setPriorities(prios ?? []);
+        setUsers(userList ?? []);
+        setStatuses(lifecycle?.statuses ?? []);
+        setCurrentUserName(me?.name ?? '');
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (!active) return;
+        if (err instanceof ApiError) {
+          setError(err.message);
+        } else {
+          setError('Failed to load reference data from server');
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
 
     return () => {
       active = false;
     };
-  }, []);
+  }, [tick]);
 
-  return meta;
+  return { currentUserName, types, priorities, statuses, users, loading, error, reload };
 }

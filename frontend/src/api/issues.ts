@@ -43,6 +43,10 @@ export function createIssue(payload: CreateIssuePayload): Promise<Issue> {
       name: payload.name,
       typeId: payload.typeId,
       description: payload.description?.trim() ? payload.description : null,
+      assigneeId: payload.assigneeId?.trim() ? payload.assigneeId : null,
+      priorityId: payload.priorityId,
+      startDate: payload.startDate,
+      dueDate: payload.dueDate?.trim() ? payload.dueDate : null,
     }),
   });
 }
@@ -59,6 +63,7 @@ export function fillIssueAttributes(id: string, payload: FillAttributesPayload):
       priorityId: payload.priorityId,
       startDate: payload.startDate,
       dueDate: payload.dueDate?.trim() ? payload.dueDate : null,
+      version: payload.version,
     }),
   });
 }

@@ -4,6 +4,7 @@ import { changeIssueStatus, deleteIssue, getIssue } from '../api/issues';
 import { DeleteIssueModal } from '../components/DeleteIssueModal';
 import { useMeta } from '../hooks/useMeta';
 import { ApiError, Issue } from '../types/issue';
+import { sanitizeHtml } from '../utils/sanitizeHtml';
 import styles from './ViewIssuePage.module.css';
 
 export function ViewIssuePage() {
@@ -98,6 +99,8 @@ export function ViewIssuePage() {
     );
   }
 
+  const statusOptions = meta.statuses.length > 0 ? meta.statuses : [issue.status];
+
   return (
     <div className={styles.card}>
       <div className={styles.topBar}>
@@ -138,7 +141,7 @@ export function ViewIssuePage() {
                 value={selectedStatus}
                 onChange={(e) => setSelectedStatus(e.target.value)}
               >
-                {meta.statuses.map((s) => (
+                {statusOptions.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
                   </option>
@@ -171,14 +174,19 @@ export function ViewIssuePage() {
 
       <div className={styles.descriptionSection}>
         <h3>Description:</h3>
-        <div className={styles.descriptionBox}>
-          {issue.description ? issue.description : 'No description provided.'}
-        </div>
+        {issue.description ? (
+          <div
+            className={styles.descriptionBox}
+            dangerouslySetInnerHTML={{ __html: sanitizeHtml(issue.description) }}
+          />
+        ) : (
+          <div className={styles.descriptionBox}>No description provided.</div>
+        )}
       </div>
 
-      {statusMsg && (
+      {(statusMsg || meta.error) && (
         <div className={styles.errorBox} role="alert">
-          {statusMsg}
+          {statusMsg ?? meta.error}
         </div>
       )}
 

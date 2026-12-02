@@ -21,6 +21,10 @@ export interface CreateIssuePayload {
   name: string;
   typeId: string;
   description: string | null;
+  assigneeId: string | null;
+  priorityId: string;
+  startDate: string;
+  dueDate: string | null;
 }
 
 export interface FillAttributesPayload {
@@ -33,9 +37,11 @@ export interface FillAttributesPayload {
   dueDate: string | null;
 }
 
-export interface EditIssuePayload extends FillAttributesPayload {
+export interface FillAttributesPayload extends CreateIssuePayload {
   version: string;
 }
+
+export type EditIssuePayload = FillAttributesPayload;
 
 export class ApiError extends Error {
   status: number;
