@@ -326,28 +326,6 @@ func writeError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.As(err, &ve):
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "validation failed", "fields": ve.Fields})
-	case errors.Is(err, domain.ErrUnauthorized):
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication required"})
-	case errors.Is(err, domain.ErrForbidden):
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "access denied"})
-	case errors.Is(err, domain.ErrNotFound):
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
-	case errors.Is(err, domain.ErrConflict):
-		writeJSON(w, http.StatusConflict, map[string]string{"error": domain.ErrConflict.Error()})
-	case errors.Is(err, domain.ErrStatusExists):
-		writeJSON(w, http.StatusConflict, map[string]string{"error": domain.ErrStatusExists.Error()})
-	case errors.Is(err, domain.ErrTransitionExists):
-		writeJSON(w, http.StatusConflict, map[string]string{"error": domain.ErrTransitionExists.Error()})
-	case errors.Is(err, domain.ErrTransitionNotAllowed):
-		writeJSON(w, http.StatusConflict, map[string]string{"error": domain.ErrTransitionNotAllowed.Error()})
-	case errors.Is(err, domain.ErrNoInitialStatus):
-		log.Printf("misconfiguration: %v", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "no initial status is configured"})
-	case isDBUnavailable(err):
-		log.Printf("database unavailable: %v", err)
-		w.Header().Set("Retry-After", "5")
-		writeJSON(w, http.StatusServiceUnavailable,
-			map[string]string{"error": "database is temporarily unavailable, please retry shortly"})
 	case errors.Is(err, domain.ErrUnauthorized), errors.Is(err, domain.ErrInvalidCredentials):
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
 	case errors.Is(err, domain.ErrForbidden):
@@ -367,6 +345,11 @@ func writeError(w http.ResponseWriter, err error) {
 		errors.Is(err, domain.ErrUnsafeDefaultRole):
 		log.Printf("misconfiguration: %v", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	case isDBUnavailable(err):
+		log.Printf("database unavailable: %v", err)
+		w.Header().Set("Retry-After", "5")
+		writeJSON(w, http.StatusServiceUnavailable,
+			map[string]string{"error": "database is temporarily unavailable, please retry shortly"})
 	default:
 		log.Printf("internal error: %v", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal error"})
