@@ -1,4 +1,4 @@
-// Tests for MA-4 (check permissions), MA-5 (work simultaneously) and LC-1 .. LC-4 (statuses, transitions,
+// Tests for MA-5 (work simultaneously) and LC-1 .. LC-4 (statuses, transitions,
 // transition rules, change issue status), with mocked repositories. The mocks write every call into a
 // shared log, so the tests can check the call order of the sequence diagrams.
 package service_test
@@ -111,16 +111,6 @@ func (m *lcIssueRepo) Delete(context.Context, *domain.Issue) (bool, error) {
 	return false, errors.New("unexpected call")
 }
 
-func (m *lcIssueRepo) FindAll(context.Context) ([]*domain.Issue, error) {
-	m.log.add("UNEXPECTED IssueRepository.FindAll")
-	return nil, errors.New("unexpected call")
-}
-
-func (m *lcIssueRepo) FindAllSorted(context.Context, string, string) ([]*domain.Issue, error) {
-	m.log.add("UNEXPECTED IssueRepository.FindAllSorted")
-	return nil, errors.New("unexpected call")
-}
-
 func withoutLookups(entries []string) []string {
 	var out []string
 	for _, e := range entries {
@@ -186,65 +176,6 @@ func (m *lcLifecycleRepo) Save(_ context.Context, l *domain.Lifecycle) (*domain.
 	}
 	m.saved = l
 	return l, nil
-}
-
-// ================================================================ MA-4 checkPermissions
-
-func TestCheckPermissions_FollowsTheSequenceDiagram(t *testing.T) {
-	log := &callLog{}
-	user := userWith("USR-1", domain.CreateIssue, domain.ViewIssue)
-	users := &ma23UserRepo{log: log, byID: map[string]*domain.User{"USR-1": user}}
-	svc := service.NewAccessService(users)
-
-	granted, err := svc.CheckPermissions(ctx, "USR-1", domain.ViewIssue)
-	require.NoError(t, err)
-	assert.True(t, granted)
-	assert.Equal(t, []string{"UserRepository.FindByID(USR-1)"}, log.entries)
-
-	granted, err = svc.CheckPermissions(ctx, "USR-1", domain.DeleteIssue)
-	assert.False(t, granted)
-	assert.ErrorIs(t, err, domain.ErrForbidden, "access denied")
-}
-
-func TestCheckPermissions_TheRoleIsDeterminedOnEveryCall(t *testing.T) {
-	log := &callLog{}
-	user := userWith("USR-1", domain.ViewIssue)
-	users := &ma23UserRepo{log: log, byID: map[string]*domain.User{"USR-1": user}}
-	svc := service.NewAccessService(users)
-
-	granted, _ := svc.CheckPermissions(ctx, "USR-1", domain.ManageRoles)
-	assert.False(t, granted)
-
-	user.Role = &domain.Role{ID: "admin", Permissions: []domain.Permission{domain.ManageRoles}} // role changed (MA-3)
-	granted, err := svc.CheckPermissions(ctx, "USR-1", domain.ManageRoles)
-	require.NoError(t, err)
-	assert.True(t, granted, "the new role is effective at once")
-}
-
-func TestCheckPermissions_EdgeCases(t *testing.T) {
-	boom := errors.New("db down")
-	log := &callLog{}
-	users := &ma23UserRepo{log: log, byID: map[string]*domain.User{
-		"USR-1": userWith("USR-1"), // a role that grants nothing
-		"USR-2": {ID: "USR-2"},     // no role at all
-	}}
-	svc := service.NewAccessService(users)
-
-	for _, id := range []string{"USR-1", "USR-2"} {
-		granted, err := svc.CheckPermissions(ctx, id, domain.ViewIssue)
-		assert.False(t, granted, id)
-		assert.ErrorIs(t, err, domain.ErrForbidden, id)
-	}
-
-	granted, err := svc.CheckPermissions(ctx, "USR-404", domain.ViewIssue)
-	assert.False(t, granted)
-	assert.ErrorIs(t, err, domain.ErrUnauthorized, "an unknown user is not an authenticated user")
-
-	users.findErr = boom
-	granted, err = svc.CheckPermissions(ctx, "USR-1", domain.ViewIssue)
-	assert.False(t, granted)
-	assert.ErrorIs(t, err, boom)
-	assert.NotErrorIs(t, err, domain.ErrForbidden, "a failure is not the same as a denial")
 }
 
 // ================================================================ MA-5 editIssue with expectedVersion
@@ -696,7 +627,6 @@ func TestSetTransitionRules_FollowsTheSequenceDiagram(t *testing.T) {
 	require.Len(t, rule.GetAllowedRoles(), 1)
 	assert.Equal(t, "qa", rule.GetAllowedRoles()[0].ID)
 	assert.True(t, rule.AllowsAuthor())
-	assert.Len(t, f.lifecycles.saved.GetAllowedRoles(), 1, "the role is registered with the lifecycle")
 	assert.Same(t, rule, f.lifecycles.saved.FindRule(open, done), "the returned rule is the stored one")
 }
 

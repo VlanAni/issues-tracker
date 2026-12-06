@@ -21,7 +21,7 @@ func NewSessionRepo() *SessionRepo {
 	}
 }
 
-func (r *SessionRepo) SaveSession(_ context.Context, user *domain.User, role *domain.Role) (*domain.Session, error) {
+func (r *SessionRepo) SaveSession(_ context.Context, user *domain.User) (*domain.Session, error) {
 	if user == nil || user.GetID() == "" {
 		return nil, domain.ErrUnauthorized
 	}
@@ -33,7 +33,6 @@ func (r *SessionRepo) SaveSession(_ context.Context, user *domain.User, role *do
 	sess := &domain.Session{
 		ID:   token,
 		User: user,
-		Role: role,
 	}
 
 	r.mu.Lock()

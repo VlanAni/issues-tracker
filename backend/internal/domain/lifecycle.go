@@ -8,32 +8,19 @@ import (
 
 // Lifecycle is the status graph of all issues: the statuses and the transitions allowed between them.
 type Lifecycle struct {
-	changes      []RuleChange
-	statuses     []*Status
-	rules        []*TransitionRule
-	allowedRoles []*Role
+	changes  []RuleChange
+	statuses []*Status
+	rules    []*TransitionRule
 }
-
-func NewLifecycle() *Lifecycle { return &Lifecycle{} }
 
 // RestoreLifecycle rebuilds the stored lifecycle; LifecycleRepository implementations use it.
 func RestoreLifecycle(statuses []*Status, rules []*TransitionRule) *Lifecycle {
-	l := &Lifecycle{statuses: slices.Clone(statuses), rules: slices.Clone(rules)}
-	for _, rule := range rules {
-		for _, role := range rule.GetAllowedRoles() {
-			l.SetAllowedRole(role)
-		}
-	}
-	return l
+	return &Lifecycle{statuses: slices.Clone(statuses), rules: slices.Clone(rules)}
 }
 
 func (l *Lifecycle) GetStatuses() []*Status { return slices.Clone(l.statuses) }
 
 func (l *Lifecycle) GetRules() []*TransitionRule { return slices.Clone(l.rules) }
-
-// GetAllowedRoles returns the roles known to the lifecycle: those registered with SetAllowedRole
-// and those that appear in any rule.
-func (l *Lifecycle) GetAllowedRoles() []*Role { return slices.Clone(l.allowedRoles) }
 
 // AddStatus registers a status. Names must be unique (compared case-insensitively).
 func (l *Lifecycle) AddStatus(status *Status) error {
@@ -60,18 +47,6 @@ func (l *Lifecycle) AddTransitionRule(rule *TransitionRule) error {
 	l.rules = append(l.rules, rule)
 	l.changes = append(l.changes, RuleChange{Rule: rule, Create: true})
 	return nil
-}
-
-// SetAllowedRole registers a role as one of the roles the lifecycle's rules refer to.
-// It is bookkeeping only: the roles of each transition are kept (and stored) by its TransitionRule.
-func (l *Lifecycle) SetAllowedRole(role *Role) {
-	if role == nil {
-		return
-	}
-	if slices.ContainsFunc(l.allowedRoles, func(r *Role) bool { return r != nil && r.ID == role.ID }) {
-		return
-	}
-	l.allowedRoles = append(l.allowedRoles, role)
 }
 
 // FindRule returns the rule for the transition from -> to, or nil when there is none.
@@ -122,7 +97,6 @@ func (l *Lifecycle) ConfigureRule(rule *TransitionRule, roles []*Role, allowAuth
 	}
 	for _, role := range roles {
 		rule.AddRole(role)
-		l.SetAllowedRole(role)
 	}
 	rule.SetAllowAuthor(allowAuthor)
 	l.changes = append(l.changes, RuleChange{Rule: rule, Roles: slices.Clone(roles), Replace: replace})

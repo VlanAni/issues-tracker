@@ -61,11 +61,6 @@ func (u *User) HasPermission(p Permission) bool {
 	return u != nil && u.Role.HasPermission(p)
 }
 
-// IsPrivileged reports whether the user holds a role with administrative privileges.
-func (u *User) IsPrivileged() bool {
-	return u != nil && u.Role != nil && len(u.Role.Permissions) > 0
-}
-
 // CheckPasswd verifies the plain password against the user's stored password hash.
 func (u *User) CheckPasswd(password string) bool {
 	if u == nil || u.PasswdHash == "" || password == "" {

@@ -129,20 +129,6 @@ func (i *Issue) GetStatus() *Status {
 	return i.Status
 }
 
-func (i *Issue) GetAuthor() *User {
-	if i == nil {
-		return nil
-	}
-	return i.Author
-}
-
-func (i *Issue) GetAssignee() *User {
-	if i == nil {
-		return nil
-	}
-	return i.Assignee
-}
-
 func (i *Issue) GetPriority() *Priority {
 	if i == nil {
 		return nil

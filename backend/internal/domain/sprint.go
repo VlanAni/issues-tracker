@@ -67,7 +67,6 @@ func RestoreSprint(id, name string, startDate Date, endDate *Date, closed bool, 
 func (s *Sprint) Name() string    { return s.name }
 func (s *Sprint) StartDate() Date { return s.startDate }
 func (s *Sprint) IsClosed() bool  { return s.closed }
-func (s *Sprint) Close()          { s.closed = true }
 
 // GetIssues returns a copy, so callers cannot change the sprint through the slice.
 func (s *Sprint) GetIssues() []*Issue {

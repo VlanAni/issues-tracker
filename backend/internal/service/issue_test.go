@@ -25,7 +25,7 @@ func (noSprints) Save(_ context.Context, s *domain.Sprint) (*domain.Sprint, erro
 type noLifecycle struct{}
 
 func (noLifecycle) GetLifecycle(context.Context) (*domain.Lifecycle, error) {
-	return domain.NewLifecycle(), nil
+	return &domain.Lifecycle{}, nil
 }
 func (noLifecycle) Save(_ context.Context, l *domain.Lifecycle) (*domain.Lifecycle, error) {
 	return l, nil
@@ -120,19 +120,6 @@ func (f *fakeRepo) Delete(_ context.Context, issue *domain.Issue) (bool, error) 
 	return existed, nil
 }
 
-func (f *fakeRepo) FindAll(context.Context) ([]*domain.Issue, error) {
-	out := make([]*domain.Issue, 0, len(f.issues))
-	for _, i := range f.issues {
-		c := *i
-		out = append(out, &c)
-	}
-	return out, nil
-}
-
-func (f *fakeRepo) FindAllSorted(ctx context.Context, _, _ string) ([]*domain.Issue, error) {
-	return f.FindAll(ctx)
-}
-
 func ptr[T any](v T) *T { return &v }
 
 func date(s string) *domain.Date {
@@ -164,11 +151,11 @@ func TestCreateIssue_PermissionIsCheckedFirst(t *testing.T) {
 	repo := newFakeRepo()
 	svc := NewIssueService(repo, noSprints{}, noLifecycle{})
 
-	_, err := svc.CreateIssue(context.Background(), "x", "bug", nil, nil)
+	_, err := svc.CreateIssueWithAttributes(context.Background(), AttributeData{Name: "x", TypeID: "bug"}, nil)
 	assert.ErrorIs(t, err, domain.ErrUnauthorized)
 
 	// even with obviously invalid input, a user without CREATE_ISSUE only learns "forbidden"
-	_, err = svc.CreateIssue(context.Background(), "", "no-such-type", nil, viewer())
+	_, err = svc.CreateIssueWithAttributes(context.Background(), AttributeData{Name: "", TypeID: "no-such-type"}, viewer())
 	assert.ErrorIs(t, err, domain.ErrForbidden)
 
 	assert.Zero(t, repo.lookups, "nothing is looked up for a forbidden caller")
@@ -182,7 +169,7 @@ func TestCreateIssue_FollowsTheSequenceDiagram(t *testing.T) {
 	svc.now = func() time.Time { return time.Date(2026, 11, 10, 1, 30, 0, 0, time.FixedZone("UTC+3", 3*3600)) }
 	author := member()
 
-	saved, err := svc.CreateIssue(context.Background(), "  Fix login  ", " bug ", ptr("  \n "), author)
+	saved, err := svc.CreateIssueWithAttributes(context.Background(), AttributeData{Name: "  Fix login  ", TypeID: " bug ", Description: ptr("  \n ")}, author)
 	require.NoError(t, err)
 
 	assert.Equal(t, "ISS-1", saved.ID)
@@ -212,7 +199,7 @@ func TestCreateIssue_RejectsInvalidInput(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := newFakeRepo()
-			_, err := NewIssueService(repo, noSprints{}, noLifecycle{}).CreateIssue(context.Background(), tc.issueName, tc.typeID, tc.description, member())
+			_, err := NewIssueService(repo, noSprints{}, noLifecycle{}).CreateIssueWithAttributes(context.Background(), AttributeData{Name: tc.issueName, TypeID: tc.typeID, Description: tc.description}, member())
 			assert.Contains(t, fieldsOf(t, err), tc.field)
 			assert.Zero(t, repo.saves, "an invalid issue is never saved")
 		})
@@ -222,7 +209,7 @@ func TestCreateIssue_RejectsInvalidInput(t *testing.T) {
 func TestCreateIssue_NoInitialStatusConfigured(t *testing.T) {
 	repo := newFakeRepo()
 	repo.initial = nil
-	_, err := NewIssueService(repo, noSprints{}, noLifecycle{}).CreateIssue(context.Background(), "Fix", "bug", nil, member())
+	_, err := NewIssueService(repo, noSprints{}, noLifecycle{}).CreateIssueWithAttributes(context.Background(), AttributeData{Name: "Fix", TypeID: "bug"}, member())
 	assert.ErrorIs(t, err, domain.ErrNoInitialStatus)
 	assert.Zero(t, repo.saves)
 }
@@ -231,7 +218,7 @@ func TestCreateIssue_RepositoryFailureIsReturned(t *testing.T) {
 	boom := errors.New("connection refused")
 	repo := newFakeRepo()
 	repo.saveErr = boom
-	_, err := NewIssueService(repo, noSprints{}, noLifecycle{}).CreateIssue(context.Background(), "Fix", "bug", nil, member())
+	_, err := NewIssueService(repo, noSprints{}, noLifecycle{}).CreateIssueWithAttributes(context.Background(), AttributeData{Name: "Fix", TypeID: "bug"}, member())
 	assert.ErrorIs(t, err, boom)
 }
 
