@@ -15,10 +15,8 @@ import (
 // ================================================================ mocks
 
 type woIssueRepo struct {
-	log    *callLog
-	byID   map[string]*domain.Issue
-	all    []*domain.Issue
-	sorted []*domain.Issue
+	log  *callLog
+	byID map[string]*domain.Issue
 }
 
 func (m *woIssueRepo) FindByID(_ context.Context, id string) (*domain.Issue, error) {
@@ -29,14 +27,7 @@ func (m *woIssueRepo) FindByID(_ context.Context, id string) (*domain.Issue, err
 	}
 	return i, nil
 }
-func (m *woIssueRepo) FindAll(context.Context) ([]*domain.Issue, error) {
-	m.log.add("IssueRepository.FindAll")
-	return m.all, nil
-}
-func (m *woIssueRepo) FindAllSorted(_ context.Context, attr, dir string) ([]*domain.Issue, error) {
-	m.log.add("IssueRepository.FindAllSorted(%s, %s)", attr, dir)
-	return m.sorted, nil
-}
+
 func (m *woIssueRepo) FindTypeByID(context.Context, string) (*domain.IssueType, error) {
 	return nil, domain.ErrNotFound
 }
@@ -85,35 +76,30 @@ func (m *woSprintRepo) Save(_ context.Context, s *domain.Sprint) (*domain.Sprint
 	return s, nil
 }
 
-// ================================================================ LC-5 VerifyTransition
+// ================================================================ LC-5 check transition
 
-func TestVerifyTransition_FollowsSequenceDiagram(t *testing.T) {
-	log := &callLog{}
+func TestCheckTransitionForAuthorAndRole(t *testing.T) {
 	open, done := &domain.Status{ID: "open", Name: "Open"}, &domain.Status{ID: "done", Name: "Done"}
 	rule, _ := domain.NewTransitionRule(open, done)
 	rule.AddRole(&domain.Role{ID: "qa"})
 	rule.SetAllowAuthor(true)
 
-	lcRepo := &lcLifecycleRepo{
-		log:       log,
-		lifecycle: domain.RestoreLifecycle([]*domain.Status{open, done}, []*domain.TransitionRule{rule}),
-	}
-	svc := service.NewLifecycleService(lcRepo, nil, nil)
+	graph := domain.RestoreLifecycle([]*domain.Status{open, done}, []*domain.TransitionRule{rule})
 
 	alice := &domain.User{ID: "alice", Role: &domain.Role{ID: "member"}}
 	quinn := &domain.User{ID: "quinn", Role: &domain.Role{ID: "qa"}}
 	carol := &domain.User{ID: "carol", Role: &domain.Role{ID: "member"}}
 	issue := &domain.Issue{ID: "ISS-1", Author: alice, Status: open}
 
-	ok, err := svc.VerifyTransition(ctx, issue, alice, done)
+	ok, err := graph.CheckTransition(issue, alice, done)
 	require.NoError(t, err)
 	assert.True(t, ok)
 
-	ok, err = svc.VerifyTransition(ctx, issue, quinn, done)
+	ok, err = graph.CheckTransition(issue, quinn, done)
 	require.NoError(t, err)
 	assert.True(t, ok)
 
-	ok, err = svc.VerifyTransition(ctx, issue, carol, done)
+	ok, err = graph.CheckTransition(issue, carol, done)
 	assert.False(t, ok)
 	assert.ErrorIs(t, err, domain.ErrForbidden)
 }

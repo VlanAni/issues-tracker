@@ -47,9 +47,6 @@ func (s *SprintService) CreateSprint(ctx context.Context, name string, startDate
 		return nil, err
 	}
 
-	// sprint.getIssues() -> emptyList
-	_ = sprint.GetIssues()
-
 	// SprintRepository.save(sprint) -> savedSprint
 	saved, err := s.sprints.Save(ctx, sprint)
 	if err != nil {

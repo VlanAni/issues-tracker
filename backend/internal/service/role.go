@@ -33,8 +33,7 @@ func (s *RoleService) AssignRole(ctx context.Context, admin *domain.User, target
 	if admin == nil {
 		return nil, domain.ErrUnauthorized
 	}
-	// admin.isPrivileged() -> true, admin.hasPermission(MANAGE_ROLES) -> adminRole.hasPermission(MANAGE_ROLES) -> true
-	if !admin.IsPrivileged() || !admin.HasPermission(domain.ManageRoles) {
+	if !admin.HasPermission(domain.ManageRoles) {
 		return nil, domain.ErrForbidden
 	}
 

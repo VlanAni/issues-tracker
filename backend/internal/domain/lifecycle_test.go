@@ -10,10 +10,7 @@ import (
 
 // ---------------------------------------------------------------- MA-4: permission / role
 
-func TestPermissionEqualsAndRoleHasPermission(t *testing.T) {
-	assert.True(t, CreateIssue.Equals(CreateIssue))
-	assert.False(t, CreateIssue.Equals(DeleteIssue))
-
+func TestRoleHasPermission(t *testing.T) {
 	role := &Role{Permissions: []Permission{CreateIssue, ViewIssue}}
 	assert.True(t, role.HasPermission(ViewIssue))
 	assert.False(t, role.HasPermission(DeleteIssue))
@@ -51,7 +48,7 @@ func TestNewStatus(t *testing.T) {
 }
 
 func TestLifecycle_AddStatusRejectsDuplicateNames(t *testing.T) {
-	l := NewLifecycle()
+	l := &Lifecycle{}
 	require.NoError(t, l.AddStatus(&Status{ID: "open", Name: "Open"}))
 
 	assert.ErrorIs(t, l.AddStatus(&Status{Name: "Open"}), ErrStatusExists)
@@ -88,7 +85,7 @@ func TestNewTransitionRule(t *testing.T) {
 
 func TestLifecycle_AddTransitionRuleAndFindRule(t *testing.T) {
 	open, done, review := &Status{ID: "open"}, &Status{ID: "done"}, &Status{ID: "review"}
-	l := NewLifecycle()
+	l := &Lifecycle{}
 
 	rule, _ := NewTransitionRule(open, done)
 	require.NoError(t, l.AddTransitionRule(rule))
@@ -125,11 +122,6 @@ func TestTransitionRule_RolesAreUniqueAndRemovable(t *testing.T) {
 	got[0] = &Role{ID: "hacker"}
 	assert.Equal(t, "dev", rule.GetAllowedRoles()[0].ID, "GetAllowedRoles returns a copy")
 
-	lc := NewLifecycle()
-	lc.SetAllowedRole(qa)
-	lc.SetAllowedRole(&Role{ID: "qa"})
-	lc.SetAllowedRole(nil)
-	assert.Len(t, lc.GetAllowedRoles(), 1)
 }
 
 // ---------------------------------------------------------------- LC-4 / LC-5: who may make a transition
@@ -184,7 +176,7 @@ func TestLifecycle_CheckTransition(t *testing.T) {
 	stranger := &User{ID: "carol", Role: &Role{ID: "member"}}
 	issue := &Issue{Author: author, Status: open}
 
-	l := NewLifecycle()
+	l := &Lifecycle{}
 	toReview, _ := NewTransitionRule(open, review)
 	toReview.SetAllowAuthor(true)
 	toDone, _ := NewTransitionRule(open, done)

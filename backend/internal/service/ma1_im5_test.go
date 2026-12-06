@@ -81,8 +81,6 @@ func TestNewSprint(t *testing.T) {
 	require.NotNil(t, s.EndDate)
 	assert.Equal(t, "2026-12-14", s.EndDate.Format("2006-01-02"))
 	assert.False(t, s.IsClosed())
-	s.Close()
-	assert.True(t, s.IsClosed())
 
 	_, err = domain.NewSprint("   ", day("2026-12-01"), day("2026-12-14"))
 	assert.Contains(t, fieldsOf(t, err), "name")
@@ -207,14 +205,6 @@ func (m *mockIssueRepo) FindStatusByID(context.Context, string) (*domain.Status,
 
 func (m *mockIssueRepo) Save(context.Context, *domain.Issue) (*domain.Issue, error) {
 	return nil, m.unexpected("Save")
-}
-
-func (m *mockIssueRepo) FindAll(context.Context) ([]*domain.Issue, error) {
-	return nil, m.unexpected("FindAll")
-}
-
-func (m *mockIssueRepo) FindAllSorted(context.Context, string, string) ([]*domain.Issue, error) {
-	return nil, m.unexpected("FindAllSorted")
 }
 
 // ---- SprintRepository

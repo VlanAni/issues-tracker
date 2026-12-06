@@ -40,9 +40,9 @@ func (s *BoardService) QueryBoard(ctx context.Context, q BoardQuery, user *domai
 	if err != nil {
 		return nil, err
 	}
-	board := domain.NewBoard(user.ID, issues)
+	board := domain.NewBoard(issues)
 	if q.Attribute != "" || q.Direction != "" {
-		if _, err := board.SortBy(q.Attribute, q.Direction); err != nil {
+		if err := board.SortBy(q.Attribute, q.Direction); err != nil {
 			return nil, err
 		}
 	}

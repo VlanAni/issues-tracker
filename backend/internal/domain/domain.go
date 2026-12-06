@@ -65,11 +65,6 @@ const (
 	ManageSprints      Permission = "MANAGE_SPRINTS"
 )
 
-// Equals is `permission.equals(requiredPermission)` from the MA-4 sequence diagram.
-func (p Permission) Equals(other Permission) bool {
-	return p == other
-}
-
 type IssueType struct {
 	ID          string
 	Name        string

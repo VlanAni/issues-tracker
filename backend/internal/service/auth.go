@@ -135,8 +135,8 @@ func (s *AuthService) Login(ctx context.Context, email, password string) (*domai
 		return nil, domain.ErrForbidden
 	}
 
-	// SessionRepository.saveSession(user, role) -> activeSession
-	activeSession, err := s.sessions.SaveSession(ctx, user, role)
+	// SessionRepository.saveSession(user) -> activeSession
+	activeSession, err := s.sessions.SaveSession(ctx, user)
 	if err != nil {
 		return nil, fmt.Errorf("save session: %w", err)
 	}

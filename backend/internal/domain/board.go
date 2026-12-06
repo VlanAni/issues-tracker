@@ -8,23 +8,14 @@ import (
 
 // Board represents a user's visual task board (WO-3 .. WO-5).
 type Board struct {
-	UserID string
 	issues []*Issue
 }
 
 // NewBoard creates a board with the given accessible issues.
-func NewBoard(userID string, issues []*Issue) *Board {
+func NewBoard(issues []*Issue) *Board {
 	return &Board{
-		UserID: userID,
 		issues: slices.Clone(issues),
 	}
-}
-
-func (b *Board) GetIssues() []*Issue {
-	if b == nil {
-		return nil
-	}
-	return slices.Clone(b.issues)
 }
 
 // GetColumns groups the board's issues by their status name, preserving current issue order.
@@ -43,29 +34,11 @@ func (b *Board) GetColumns() map[string][]*Issue {
 	return cols
 }
 
-// ApplyFilter keeps only issues for which filter returns true (WO-4).
-func (b *Board) ApplyFilter(filter func(*Issue) bool) []*Issue {
-	if b == nil {
-		return nil
-	}
-	if filter == nil {
-		return b.GetIssues()
-	}
-	filtered := make([]*Issue, 0, len(b.issues))
-	for _, issue := range b.issues {
-		if issue != nil && filter(issue) {
-			filtered = append(filtered, issue)
-		}
-	}
-	b.issues = filtered
-	return b.GetIssues()
-}
-
 // SortBy orders the board's issues by the given attribute and direction ("asc" or "desc") (WO-5).
 // Empty/nil values are always placed at the end regardless of direction.
-func (b *Board) SortBy(attribute, direction string) ([]*Issue, error) {
+func (b *Board) SortBy(attribute, direction string) error {
 	if b == nil {
-		return nil, nil
+		return nil
 	}
 	attr := strings.ToLower(strings.TrimSpace(attribute))
 	dir := strings.ToLower(strings.TrimSpace(direction))
@@ -83,7 +56,7 @@ func (b *Board) SortBy(attribute, direction string) ([]*Issue, error) {
 		problems["direction"] = "must be asc or desc"
 	}
 	if len(problems) > 0 {
-		return nil, &ValidationError{Fields: problems}
+		return &ValidationError{Fields: problems}
 	}
 
 	desc := dir == "desc"
@@ -150,7 +123,7 @@ func (b *Board) SortBy(attribute, direction string) ([]*Issue, error) {
 		return false
 	})
 
-	return b.GetIssues(), nil
+	return nil
 }
 
 func comparePriority(a, b string) int {

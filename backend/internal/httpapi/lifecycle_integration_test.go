@@ -16,7 +16,6 @@ import (
 
 	"github.com/maket12/issues-tracker/backend/internal/domain"
 	"github.com/maket12/issues-tracker/backend/internal/repository"
-	"github.com/maket12/issues-tracker/backend/internal/service"
 )
 
 type transitionResp struct {
@@ -432,33 +431,17 @@ func TestEditIssue_AStatusChangeMakesOlderCopiesStale(t *testing.T) {
 
 // ================================================================ MA-4 check permissions
 
-func TestAccessService_ChecksTheRoleStoredInTheDatabase(t *testing.T) {
+func TestDefineStatusUsesCurrentRole(t *testing.T) {
 	e := newEnv(t)
-	access := service.NewAccessService(repository.NewUserRepo(e.admin))
-	ctx := context.Background()
-
-	granted, err := access.CheckPermissions(ctx, "dana", domain.ConfigureLifecycle)
-	require.NoError(t, err)
-	assert.True(t, granted)
-
-	for _, id := range []string{"alice", "vera", "quinn"} {
-		granted, err = access.CheckPermissions(ctx, id, domain.ConfigureLifecycle)
-		assert.False(t, granted, id)
-		assert.ErrorIs(t, err, domain.ErrForbidden, id)
+	for _, user := range []string{"alice", "vera", "quinn"} {
+		status, _ := e.defineStatus(t, user, "review")
+		assert.Equal(t, http.StatusForbidden, status, user)
 	}
-	granted, err = access.CheckPermissions(ctx, "alice", domain.CreateIssue)
-	require.NoError(t, err)
-	assert.True(t, granted)
-
-	granted, err = access.CheckPermissions(ctx, "ghost", domain.ViewIssue)
-	assert.False(t, granted)
-	assert.ErrorIs(t, err, domain.ErrUnauthorized)
-
-	// the role is determined on every check: after promoting alice she is allowed
+	status, _ := e.defineStatus(t, "ghost", "review")
+	assert.Equal(t, http.StatusUnauthorized, status)
 	e.admin.MustExec("UPDATE Users SET role = (SELECT `key` FROM Roles WHERE id = 'admin') WHERE id = 'alice'")
-	granted, err = access.CheckPermissions(ctx, "alice", domain.ConfigureLifecycle)
-	require.NoError(t, err)
-	assert.True(t, granted)
+	status, raw := e.defineStatus(t, "alice", "review")
+	require.Equal(t, http.StatusCreated, status, string(raw))
 }
 
 // ================================================================ LifecycleRepo

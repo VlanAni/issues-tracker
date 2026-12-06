@@ -27,7 +27,6 @@ func TestUser_CheckPasswdAndRoleMethods(t *testing.T) {
 
 	assert.Equal(t, "USR-1", u.GetID())
 	assert.Same(t, userRole, u.GetRole())
-	assert.True(t, u.IsPrivileged())
 	assert.True(t, u.CheckPasswd("s3cretpass1"))
 	assert.False(t, u.CheckPasswd("wrong-password"))
 	assert.False(t, u.CheckPasswd(""))
@@ -120,12 +119,12 @@ type mockSessionRepo struct {
 	saved     *domain.Session
 }
 
-func (m *mockSessionRepo) SaveSession(_ context.Context, u *domain.User, r *domain.Role) (*domain.Session, error) {
-	m.log.add("SessionRepository.SaveSession(%s, %s)", u.GetID(), r.ID)
+func (m *mockSessionRepo) SaveSession(_ context.Context, u *domain.User) (*domain.Session, error) {
+	m.log.add("SessionRepository.SaveSession(%s)", u.GetID())
 	if m.saveErr != nil {
 		return nil, m.saveErr
 	}
-	sess := &domain.Session{ID: "SES-1", User: u, Role: r}
+	sess := &domain.Session{ID: "SES-1", User: u}
 	m.saved = sess
 	return sess, nil
 }
@@ -178,10 +177,10 @@ func TestLogin_FollowsTheSequenceDiagram(t *testing.T) {
 	require.NotNil(t, sess)
 	assert.Equal(t, "SES-1", sess.ID)
 	assert.Equal(t, "USR-1", sess.User.GetID())
-	assert.Equal(t, "user", sess.Role.ID)
+	assert.Equal(t, "user", sess.User.Role.ID)
 	assert.Equal(t, []string{
 		"UserRepository.FindByEmail(bob@example.com)",
-		"SessionRepository.SaveSession(USR-1, user)",
+		"SessionRepository.SaveSession(USR-1)",
 	}, f.log.entries)
 }
 
