@@ -8,6 +8,6 @@ import (
 
 // SessionRepository is used by MA-2 (Log in / Log out).
 type SessionRepository interface {
-	SaveSession(ctx context.Context, user *domain.User, role *domain.Role) (*domain.Session, error)
+	SaveSession(ctx context.Context, user *domain.User) (*domain.Session, error)
 	DeleteByUserID(ctx context.Context, userID string) (bool, error)
 }

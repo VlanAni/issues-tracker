@@ -20,8 +20,6 @@ type IssueRepository interface {
 	SaveStatus(ctx context.Context, issue *domain.Issue, actorID string) (*domain.Issue, error)
 	Save(ctx context.Context, issue *domain.Issue) (*domain.Issue, error)
 	Delete(ctx context.Context, issue *domain.Issue) (bool, error)
-	FindAll(ctx context.Context) ([]*domain.Issue, error)
-	FindAllSorted(ctx context.Context, attribute, direction string) ([]*domain.Issue, error)
 }
 
 type AttributeData struct {
@@ -43,10 +41,6 @@ type IssueService struct {
 
 func NewIssueService(repo IssueRepository, sprints SprintRepository, lifecycles LifecycleRepository) *IssueService {
 	return &IssueService{repo: repo, sprints: sprints, lifecycles: lifecycles, now: time.Now}
-}
-
-func (s *IssueService) CreateIssue(ctx context.Context, name, typeID string, description *string, author *domain.User) (*domain.Issue, error) {
-	return s.CreateIssueWithAttributes(ctx, AttributeData{Name: name, TypeID: typeID, Description: description}, author)
 }
 
 func (s *IssueService) CreateIssueWithAttributes(ctx context.Context, attr AttributeData, author *domain.User) (*domain.Issue, error) {

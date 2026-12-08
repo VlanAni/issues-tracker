@@ -42,9 +42,41 @@ const sampleIssue: Issue = {
   version: 'v1',
 };
 
-function mockFetch(responses: Array<{ status: number; body: unknown }>) {
+function mockFetch(responses: Array<{ status: number; body: unknown }>, handleMeta = false) {
   const queue = [...responses];
-  const fn = vi.fn(async () => {
+  const fn = vi.fn(async (input: RequestInfo | URL) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    if (handleMeta) {
+      let metaBody: unknown | undefined;
+      if (url === '/api/issue-types' || url === '/api/priorities' || url === '/api/users') {
+        metaBody = [];
+      } else if (url === '/api/lifecycle') {
+        metaBody = {
+          statuses: [
+            { id: 'open', name: 'Open' },
+            { id: 'in_progress', name: 'In Progress' },
+          ],
+          transitions: [
+            {
+              id: 't-1',
+              from: { id: 'open', name: 'Open' },
+              to: { id: 'in_progress', name: 'In Progress' },
+              allowedRoleIds: [],
+              allowAuthor: true,
+            },
+          ],
+        };
+      } else if (url === '/api/auth/me') {
+        metaBody = { name: 'Admin' };
+      }
+      if (metaBody !== undefined) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify(metaBody),
+        } as Response;
+      }
+    }
     const next = queue.shift() ?? { status: 200, body: {} };
     return {
       ok: next.status >= 200 && next.status < 300,
@@ -221,7 +253,7 @@ describe('MA-1 .. MA-5 Frontend', () => {
   });
 
   it('MA-4: blocks unauthorized access and hides restricted issue actions', async () => {
-    mockFetch([{ status: 200, body: sampleIssue }]);
+    mockFetch([{ status: 200, body: sampleIssue }], true);
 
     render(
       <MemoryRouter initialEntries={['/issues/new']}>
@@ -267,11 +299,14 @@ describe('MA-1 .. MA-5 Frontend', () => {
   });
 
   it('MA-5: sends version on status change and offers Reload Issue on 409 Conflict', async () => {
-    const fetchMock = mockFetch([
-      { status: 200, body: sampleIssue },
-      { status: 409, body: { error: 'conflict' } },
-      { status: 200, body: { ...sampleIssue, version: 'v2' } },
-    ]);
+    const fetchMock = mockFetch(
+      [
+        { status: 200, body: sampleIssue },
+        { status: 409, body: { error: 'conflict' } },
+        { status: 200, body: { ...sampleIssue, version: 'v2' } },
+      ],
+      true,
+    );
     const user = userEvent.setup();
 
     render(
@@ -289,8 +324,7 @@ describe('MA-1 .. MA-5 Frontend', () => {
     await user.click(screen.getByRole('button', { name: 'Apply New Status' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('modified by another user');
-    expect(fetchMock).toHaveBeenNthCalledWith(
-      2,
+    expect(fetchMock).toHaveBeenCalledWith(
       '/api/issues/ISS-101/status',
       expect.objectContaining({
         method: 'POST',

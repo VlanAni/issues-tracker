@@ -6,7 +6,7 @@ import {
 } from '../types/issue';
 import { request } from './client';
 
-// IM-1: Create Issue
+// IM-1: Create Issue (все атрибуты за один запрос)
 export function createIssue(payload: CreateIssuePayload): Promise<Issue> {
   return request<Issue>('/api/issues', {
     method: 'POST',
@@ -14,11 +14,15 @@ export function createIssue(payload: CreateIssuePayload): Promise<Issue> {
       name: payload.name,
       typeId: payload.typeId,
       description: payload.description?.trim() ? payload.description : null,
+      assigneeId: payload.assigneeId?.trim() ? payload.assigneeId : null,
+      priorityId: payload.priorityId,
+      startDate: payload.startDate,
+      dueDate: payload.dueDate?.trim() ? payload.dueDate : null,
     }),
   });
 }
 
-// IM-2: Fill issue attributes
+// IM-2: Fill issue attributes (с передачей version для защиты от затирания)
 export function fillIssueAttributes(id: string, payload: FillAttributesPayload): Promise<Issue> {
   return request<Issue>(`/api/issues/${encodeURIComponent(id)}`, {
     method: 'PUT',
@@ -30,6 +34,7 @@ export function fillIssueAttributes(id: string, payload: FillAttributesPayload):
       priorityId: payload.priorityId,
       startDate: payload.startDate,
       dueDate: payload.dueDate?.trim() ? payload.dueDate : null,
+      version: payload.version,
     }),
   });
 }

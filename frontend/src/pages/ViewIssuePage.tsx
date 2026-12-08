@@ -5,10 +5,15 @@ import { DeleteIssueModal } from '../components/DeleteIssueModal';
 import { useAuth } from '../context/AuthContext';
 import { useMeta } from '../hooks/useMeta';
 import { ApiError, Issue } from '../types/issue';
+import { sanitizeHtml } from '../utils/sanitizeHtml';
 import styles from './ViewIssuePage.module.css';
 
 export function ViewIssuePage() {
   const { id = '' } = useParams();
+  return <IssueCard key={id} id={id} />;
+}
+
+function IssueCard({ id }: { id: string }) {
   const navigate = useNavigate();
   const meta = useMeta();
   const { hasPermission } = useAuth();
@@ -21,6 +26,9 @@ export function ViewIssuePage() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [statusConflict, setStatusConflict] = useState(false);
 
+  const [savingStatus, setSavingStatus] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [revision, setRevision] = useState(0);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -78,25 +86,35 @@ export function ViewIssuePage() {
     return () => {
       active = false;
     };
-  }, [id]);
+  }, [id, revision]);
 
   const handleApplyStatus = async () => {
-    if (!issue || !selectedStatus || selectedStatus === issue.status.id) return;
+    if (savingStatus || !issue || !selectedStatus || selectedStatus === issue.status.id) return;
     setStatusMsg(null);
     setStatusConflict(false);
+    setNotice('');
+    setSavingStatus(true);
     try {
       const updated = await changeIssueStatus(issue.id, selectedStatus, issue.version);
+      setNotice(`Status changed to ${updated.status.name}.`);
       setIssue(updated);
       setSelectedStatus(updated.status.id);
     } catch (err) {
+      setSelectedStatus(issue.status.id);
       if (err instanceof ApiError && err.status === 409) {
-        setStatusConflict(true);
-        setStatusMsg(
-          'Conflict: this issue was modified by another user. Please reload before changing status.',
-        );
+        if (err.message && err.message !== 'conflict') {
+          setStatusMsg(err.message);
+        } else {
+          setStatusConflict(true);
+          setStatusMsg(
+            'Conflict: this issue was modified by another user. Please reload before changing status.',
+          );
+        }
       } else {
         setStatusMsg(err instanceof ApiError ? err.message : 'Failed to change status');
       }
+    } finally {
+      setSavingStatus(false);
     }
   };
 
@@ -135,6 +153,9 @@ export function ViewIssuePage() {
       </div>
     );
   }
+
+  const targets = meta.transitions.filter(rule => rule.from.id === issue.status.id);
+  const statusOptions = [issue.status, ...targets.map(rule => rule.to)];
 
   return (
     <div className={styles.card}>
@@ -179,10 +200,11 @@ export function ViewIssuePage() {
               <select
                 aria-label="Status"
                 className={styles.statusSelect}
+                disabled={savingStatus || targets.length === 0}
                 value={selectedStatus}
                 onChange={(e) => setSelectedStatus(e.target.value)}
               >
-                {meta.statuses.map((s) => (
+                {statusOptions.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
                   </option>
@@ -215,20 +237,39 @@ export function ViewIssuePage() {
 
       <div className={styles.descriptionSection}>
         <h3>Description:</h3>
-        <div className={styles.descriptionBox}>
-          {issue.description ? issue.description : 'No description provided.'}
-        </div>
+        {issue.description ? (
+          <div
+            className={styles.descriptionBox}
+            dangerouslySetInnerHTML={{ __html: sanitizeHtml(issue.description) }}
+          />
+        ) : (
+          <div className={styles.descriptionBox}>No description provided.</div>
+        )}
       </div>
 
-      {statusMsg && (
+      {notice && <p role="status">{notice}</p>}
+      {(statusMsg || meta.error) && (
         <div className={styles.errorBox} role="alert">
-          {statusMsg}
-          {statusConflict && (
+          {statusMsg ?? meta.error}{' '}
+          {statusConflict ? (
             <div style={{ marginTop: 8 }}>
               <button type="button" className={styles.btn} onClick={() => void fetchIssue()}>
                 Reload Issue
               </button>
             </div>
+          ) : (
+            <button
+              type="button"
+              className={styles.btn}
+              onClick={() => {
+                setStatusMsg(null);
+                setNotice('');
+                meta.reload();
+                setRevision((n) => n + 1);
+              }}
+            >
+              Reload
+            </button>
           )}
         </div>
       )}
@@ -237,7 +278,7 @@ export function ViewIssuePage() {
         <button type="button" className={styles.btn} onClick={() => navigate('/')}>
           Back to Board
         </button>
-        <button type="button" className={styles.btn} onClick={handleApplyStatus}>
+        <button type="button" className={styles.btn} disabled={savingStatus || selectedStatus === issue.status.id} onClick={handleApplyStatus}>
           Apply New Status
         </button>
       </div>

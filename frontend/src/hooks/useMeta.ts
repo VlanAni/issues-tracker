@@ -1,52 +1,72 @@
-import { useEffect, useState } from 'react';
-import { getAuthToken } from '../api/client';
-import { ISSUE_TYPES, PRIORITIES, STATUSES, USERS } from '../config/references';
-import { Ref } from '../types/issue';
+import { useCallback, useEffect, useState } from 'react';
+import { Lifecycle, Transition } from '../api/lifecycle';
+import { request } from '../api/request';
+import { ApiError, Ref } from '../types/issue';
 
 export interface MetaData {
   currentUserName: string;
   types: Ref[];
   priorities: Ref[];
   statuses: Ref[];
+  transitions: Transition[];
   users: Ref[];
+  loading: boolean;
+  error: string | null;
+  reload: () => void;
 }
 
-const fallbackMeta: MetaData = {
-  currentUserName: 'Current User (Auto)',
-  types: ISSUE_TYPES,
-  priorities: PRIORITIES,
-  statuses: STATUSES,
-  users: USERS,
-};
-
 export function useMeta(): MetaData {
-  const [meta, setMeta] = useState<MetaData>(fallbackMeta);
+  const [currentUserName, setCurrentUserName] = useState('');
+  const [types, setTypes] = useState<Ref[]>([]);
+  const [priorities, setPriorities] = useState<Ref[]>([]);
+  const [statuses, setStatuses] = useState<Ref[]>([]);
+  const [transitions, setTransitions] = useState<Transition[]>([]);
+  const [users, setUsers] = useState<Ref[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
+
+  const reload = useCallback(() => {
+    setTick((n) => n + 1);
+  }, []);
 
   useEffect(() => {
-    if (import.meta.env.MODE === 'test') return;
     let active = true;
-    const headers: Record<string, string> = {};
-    const token = getAuthToken();
-    if (token) headers.Authorization = `Bearer ${token}`;
+    setLoading(true);
+    setError(null);
 
-    fetch('/api/meta', { headers, credentials: 'include' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!active || !data) return;
-        setMeta({
-          currentUserName: data.currentUser?.name ?? fallbackMeta.currentUserName,
-          types: data.types?.length ? data.types : fallbackMeta.types,
-          priorities: data.priorities?.length ? data.priorities : fallbackMeta.priorities,
-          statuses: data.statuses?.length ? data.statuses : fallbackMeta.statuses,
-          users: data.users?.length ? data.users : fallbackMeta.users,
-        });
+    Promise.all([
+      request<Ref[]>('/api/issue-types'),
+      request<Ref[]>('/api/priorities'),
+      request<Ref[]>('/api/users'),
+      request<Lifecycle>('/api/lifecycle'),
+      request<{ name: string }>('/api/auth/me'),
+    ])
+      .then(([issueTypes, prios, userList, lifecycle, me]) => {
+        if (!active) return;
+        setTypes(issueTypes ?? []);
+        setPriorities(prios ?? []);
+        setUsers(userList ?? []);
+        setTransitions(lifecycle?.transitions ?? []);
+        setStatuses(lifecycle?.statuses ?? []);
+        setCurrentUserName(me?.name ?? '');
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (!active) return;
+        if (err instanceof ApiError) {
+          setError(err.message);
+        } else {
+          setError('Failed to load reference data from server');
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
 
     return () => {
       active = false;
     };
-  }, []);
+  }, [tick]);
 
-  return meta;
+  return { currentUserName, types, priorities, statuses, transitions, users, loading, error, reload };
 }

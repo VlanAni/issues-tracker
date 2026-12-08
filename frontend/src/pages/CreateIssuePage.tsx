@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { createIssue, fillIssueAttributes } from '../api/issues';
+import { createIssue } from '../api/issues';
 import { RichTextEditor } from '../components/RichTextEditor';
 import { useMeta } from '../hooks/useMeta';
 import { ApiError } from '../types/issue';
@@ -16,8 +16,8 @@ export function CreateIssuePage({ currentUserName }: CreateIssuePageProps) {
   const today = new Date().toISOString().slice(0, 10);
 
   const [name, setName] = useState('');
-  const [typeId, setTypeId] = useState(meta.types[0]?.id ?? '');
-  const [priorityId, setPriorityId] = useState('high');
+  const [typeId, setTypeId] = useState('');
+  const [priorityId, setPriorityId] = useState('');
   const [assigneeId, setAssigneeId] = useState('');
   const [startDate, setStartDate] = useState(today);
   const [dueDate, setDueDate] = useState('');
@@ -33,6 +33,12 @@ export function CreateIssuePage({ currentUserName }: CreateIssuePageProps) {
     }
   }, [meta.types, typeId]);
 
+  useEffect(() => {
+    if (meta.priorities.length > 0 && !meta.priorities.some((p) => p.id === priorityId)) {
+      setPriorityId(meta.priorities[0].id);
+    }
+  }, [meta.priorities, priorityId]);
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -41,6 +47,7 @@ export function CreateIssuePage({ currentUserName }: CreateIssuePageProps) {
     const localErrors: Record<string, string> = {};
     if (!name.trim()) localErrors.name = 'Issue name is required';
     if (!typeId) localErrors.typeId = 'Type is required';
+    if (!priorityId) localErrors.priorityId = 'Priority is required';
     if (dueDate && startDate && dueDate < startDate) {
       localErrors.dueDate = `Due date (${dueDate}) cannot be earlier than Start date (${startDate}).`;
     }
@@ -56,23 +63,11 @@ export function CreateIssuePage({ currentUserName }: CreateIssuePageProps) {
         name: name.trim(),
         typeId,
         description: description.trim() ? description : null,
+        assigneeId: assigneeId || null,
+        priorityId,
+        startDate,
+        dueDate: dueDate || null,
       });
-
-      const hasExtraAttributes = Boolean(
-        assigneeId || dueDate || priorityId !== created.priority.id || startDate !== created.startDate,
-      );
-      if (hasExtraAttributes) {
-        await fillIssueAttributes(created.id, {
-          name: created.name,
-          typeId,
-          description: description.trim() ? description : null,
-          assigneeId: assigneeId || null,
-          priorityId,
-          startDate: startDate || created.startDate,
-          dueDate: dueDate || null,
-        });
-      }
-
       navigate(`/issues/${created.id}`);
     } catch (err) {
       if (err instanceof ApiError) {
@@ -85,6 +80,22 @@ export function CreateIssuePage({ currentUserName }: CreateIssuePageProps) {
       setSubmitting(false);
     }
   };
+
+  if (meta.loading) return <div className={styles.card}>Loading form data...</div>;
+  if (meta.error) {
+    return (
+      <div className={styles.card}>
+        <div className={styles.errorBox} role="alert">
+          <strong>Error:</strong> {meta.error}
+        </div>
+        <div className={styles.actions}>
+          <button type="button" className={styles.btn} onClick={meta.reload}>
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <form className={styles.card} onSubmit={handleSubmit} noValidate>

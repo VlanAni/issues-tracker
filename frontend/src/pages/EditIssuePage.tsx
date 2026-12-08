@@ -105,8 +105,16 @@ export function EditIssuePage() {
     }
   };
 
-  if (loading) return <div className={styles.card}>Loading issue...</div>;
-  if (loadError) return <div className={styles.card}>{loadError}</div>;
+  if (loading || meta.loading) return <div className={styles.card}>Loading issue...</div>;
+  if (loadError || meta.error) {
+    return (
+      <div className={styles.card}>
+        <div className={styles.errorBox} role="alert">
+          {loadError ?? meta.error}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <form className={styles.card} onSubmit={handleSubmit} noValidate>
