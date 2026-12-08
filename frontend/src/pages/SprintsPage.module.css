@@ -1,0 +1,71 @@
+.page {
+  max-width: 900px;
+  margin: 24px auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: center;
+  padding: 10px 14px;
+  border: 2px solid #222;
+  border-radius: 6px;
+  background: #f9fafb;
+}
+
+.brand {
+  font-weight: 700;
+  margin-right: 8px;
+}
+
+.card {
+  border: 2px solid #222;
+  border-radius: 6px;
+  background: #fff;
+  padding: 18px 22px;
+}
+
+.header {
+  margin: 0 0 14px;
+  padding-bottom: 8px;
+  border-bottom: 2px solid #d1d5db;
+  font-size: 20px;
+}
+
+.sprintRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.badgeClosed {
+  display: inline-block;
+  padding: 2px 8px;
+  border: 1px solid #991b1b;
+  border-radius: 4px;
+  background: #fee2e2;
+  color: #991b1b;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.notice {
+  margin: 10px 0;
+  padding: 8px 12px;
+  border: 1.5px solid #15803d;
+  background: #f0fdf4;
+  color: #166534;
+  font-size: 14px;
+}
+
+.muted {
+  color: #4b5563;
+  font-style: italic;
+  margin: 8px 0;
+}
