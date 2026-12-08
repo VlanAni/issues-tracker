@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { changeIssueStatus, deleteIssue, getIssue } from '../api/issues';
 import { DeleteIssueModal } from '../components/DeleteIssueModal';
+import { useAuth } from '../context/AuthContext';
 import { useMeta } from '../hooks/useMeta';
 import { ApiError, Issue } from '../types/issue';
 import { sanitizeHtml } from '../utils/sanitizeHtml';
@@ -15,6 +16,7 @@ export function ViewIssuePage() {
 function IssueCard({ id }: { id: string }) {
   const navigate = useNavigate();
   const meta = useMeta();
+  const { hasPermission } = useAuth();
 
   const [issue, setIssue] = useState<Issue | null>(null);
   const [loading, setLoading] = useState(true);
@@ -22,6 +24,7 @@ function IssueCard({ id }: { id: string }) {
 
   const [selectedStatus, setSelectedStatus] = useState('');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [statusConflict, setStatusConflict] = useState(false);
 
   const [savingStatus, setSavingStatus] = useState(false);
   const [notice, setNotice] = useState('');
@@ -30,10 +33,37 @@ function IssueCard({ id }: { id: string }) {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
+  const canEdit = hasPermission('EDIT_ISSUE');
+  const canDelete = hasPermission('DELETE_ISSUE');
+
+  const fetchIssue = async () => {
+    setLoading(true);
+    setError(null);
+    setStatusMsg(null);
+    setStatusConflict(false);
+    try {
+      const data = await getIssue(id);
+      setIssue(data);
+      setSelectedStatus(data.status.id);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.status === 404) setError('Issue not found');
+        else if (err.status === 403) setError('Access denied');
+        else setError(err.message);
+      } else {
+        setError('Failed to load issue');
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
     let active = true;
     setLoading(true);
     setError(null);
+    setStatusMsg(null);
+    setStatusConflict(false);
     getIssue(id)
       .then((data) => {
         if (!active) return;
@@ -61,6 +91,7 @@ function IssueCard({ id }: { id: string }) {
   const handleApplyStatus = async () => {
     if (savingStatus || !issue || !selectedStatus || selectedStatus === issue.status.id) return;
     setStatusMsg(null);
+    setStatusConflict(false);
     setNotice('');
     setSavingStatus(true);
     try {
@@ -70,7 +101,18 @@ function IssueCard({ id }: { id: string }) {
       setSelectedStatus(updated.status.id);
     } catch (err) {
       setSelectedStatus(issue.status.id);
-      setStatusMsg(err instanceof ApiError ? err.message : 'Failed to change status');
+      if (err instanceof ApiError && err.status === 409) {
+        if (err.message && err.message !== 'conflict') {
+          setStatusMsg(err.message);
+        } else {
+          setStatusConflict(true);
+          setStatusMsg(
+            'Conflict: this issue was modified by another user. Please reload before changing status.',
+          );
+        }
+      } else {
+        setStatusMsg(err instanceof ApiError ? err.message : 'Failed to change status');
+      }
     } finally {
       setSavingStatus(false);
     }
@@ -122,22 +164,28 @@ function IssueCard({ id }: { id: string }) {
           Issue {issue.id}: {issue.name}
         </h1>
         <div className={styles.topActions}>
-          <button type="button" className={styles.btn} onClick={() => navigate(`/issues/${issue.id}/edit`)}>
-            Edit
-          </button>
-          <button type="button" className={styles.btn} onClick={() => navigate(`/issues/${issue.id}/attributes`)}>
-            Attributes
-          </button>
-          <button
-            type="button"
-            className={styles.dangerBtn}
-            onClick={() => {
-              setDeleteError(null);
-              setShowDeleteModal(true);
-            }}
-          >
-            Delete
-          </button>
+          {canEdit && (
+            <>
+              <button type="button" className={styles.btn} onClick={() => navigate(`/issues/${issue.id}/edit`)}>
+                Edit
+              </button>
+              <button type="button" className={styles.btn} onClick={() => navigate(`/issues/${issue.id}/attributes`)}>
+                Attributes
+              </button>
+            </>
+          )}
+          {canDelete && (
+            <button
+              type="button"
+              className={styles.dangerBtn}
+              onClick={() => {
+                setDeleteError(null);
+                setShowDeleteModal(true);
+              }}
+            >
+              Delete
+            </button>
+          )}
           <button type="button" className={styles.btn} onClick={() => navigate('/')}>
             Close
           </button>
@@ -203,12 +251,26 @@ function IssueCard({ id }: { id: string }) {
       {(statusMsg || meta.error) && (
         <div className={styles.errorBox} role="alert">
           {statusMsg ?? meta.error}{' '}
-          <button type="button" className={styles.btn} onClick={() => {
-            setStatusMsg(null);
-            setNotice('');
-            meta.reload();
-            setRevision(n => n + 1);
-          }}>Reload</button>
+          {statusConflict ? (
+            <div style={{ marginTop: 8 }}>
+              <button type="button" className={styles.btn} onClick={() => void fetchIssue()}>
+                Reload Issue
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className={styles.btn}
+              onClick={() => {
+                setStatusMsg(null);
+                setNotice('');
+                meta.reload();
+                setRevision((n) => n + 1);
+              }}
+            >
+              Reload
+            </button>
+          )}
         </div>
       )}
 
