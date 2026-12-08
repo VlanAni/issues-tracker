@@ -33,14 +33,14 @@ type AttributeData struct {
 }
 
 type IssueService struct {
-	repo       IssueRepository
-	sprints    SprintRepository
-	lifecycles LifecycleRepository
-	now        func() time.Time
+	repo    IssueRepository
+	sprints SprintRepository
+	graphs  IssueRoadGraphRepository
+	now     func() time.Time
 }
 
-func NewIssueService(repo IssueRepository, sprints SprintRepository, lifecycles LifecycleRepository) *IssueService {
-	return &IssueService{repo: repo, sprints: sprints, lifecycles: lifecycles, now: time.Now}
+func NewIssueService(repo IssueRepository, sprints SprintRepository, graphs IssueRoadGraphRepository) *IssueService {
+	return &IssueService{repo: repo, sprints: sprints, graphs: graphs, now: time.Now}
 }
 
 func (s *IssueService) CreateIssueWithAttributes(ctx context.Context, attr AttributeData, author *domain.User) (*domain.Issue, error) {
@@ -224,14 +224,14 @@ func (s *IssueService) ChangeIssueStatus(ctx context.Context, issueID, targetSta
 		return nil, fmt.Errorf("find status: %w", err)
 	}
 
-	// LifecycleRepository.getLifecycle() -> lifecycle
-	lifecycle, err := s.lifecycles.GetLifecycle(ctx)
+	// IssueRoadGraphRepository.getIssueRoadGraph() -> graph
+	graph, err := s.graphs.GetIssueRoadGraph(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("get lifecycle: %w", err)
+		return nil, fmt.Errorf("get graph: %w", err)
 	}
 
-	// lifecycle.checkTransition(issue, user, targetStatus) -> true
-	if _, err := lifecycle.CheckTransition(issue, user, targetStatus); err != nil {
+	// graph.checkTransition(issue, user, targetStatus) -> true
+	if _, err := graph.CheckTransition(issue, user, targetStatus); err != nil {
 		return nil, err
 	}
 

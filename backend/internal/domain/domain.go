@@ -17,7 +17,7 @@ var (
 	ErrConflict        = errors.New("the issue was changed by someone else, reload it and try again")
 	ErrNoInitialStatus = errors.New("no initial status is configured")
 
-	// Errors of the issue lifecycle (LC-1 .. LC-5).
+	// Errors of the issue graph (LC-1 .. LC-5).
 	ErrStatusExists         = errors.New("a status with this name already exists")
 	ErrTransitionExists     = errors.New("this transition already exists")
 	ErrTransitionNotAllowed = errors.New("this status transition is not allowed")
@@ -56,13 +56,13 @@ func (e *ValidationError) Error() string {
 type Permission string
 
 const (
-	CreateIssue        Permission = "CREATE_ISSUE"
-	ViewIssue          Permission = "VIEW_ISSUE"
-	EditIssue          Permission = "EDIT_ISSUE"
-	DeleteIssue        Permission = "DELETE_ISSUE"
-	ManageRoles        Permission = "MANAGE_ROLES"
-	ConfigureLifecycle Permission = "CONFIGURE_LIFECYCLE"
-	ManageSprints      Permission = "MANAGE_SPRINTS"
+	CreateIssue             Permission = "CREATE_ISSUE"
+	ViewIssue               Permission = "VIEW_ISSUE"
+	EditIssue               Permission = "EDIT_ISSUE"
+	DeleteIssue             Permission = "DELETE_ISSUE"
+	ManageRoles             Permission = "MANAGE_ROLES"
+	ConfigureIssueRoadGraph Permission = "CONFIGURE_LIFECYCLE"
+	ManageSprints           Permission = "MANAGE_SPRINTS"
 )
 
 type IssueType struct {

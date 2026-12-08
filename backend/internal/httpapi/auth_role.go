@@ -13,7 +13,7 @@ import (
 
 type AuthUseCases interface {
 	Register(ctx context.Context, name, email, password string) (*domain.User, error)
-	Login(ctx context.Context, email, password string) (*domain.Session, error)
+	Login(ctx context.Context, email, password string) (string, *domain.User, error)
 	Logout(ctx context.Context, user *domain.User) (bool, error)
 }
 
@@ -21,27 +21,18 @@ type RoleUseCases interface {
 	AssignRole(ctx context.Context, admin *domain.User, targetUserID, newRoleID string) (*domain.User, error)
 }
 
-type SessionLookup interface {
-	FindByID(ctx context.Context, sessionID string) (*domain.Session, error)
+type TokenAuthenticator interface {
+	Authenticate(context.Context, string) (*domain.User, error)
 }
 
-type UserLookup interface {
-	FindByID(ctx context.Context, id string) (*domain.User, error)
-}
-
-// SessionAuthenticator resolves the authenticated user from `Authorization: Bearer <token>` or the `session_id` cookie.
-func SessionAuthenticator(sessions SessionLookup, users UserLookup) func(http.Handler) http.Handler {
+func AuthenticateRequests(auth TokenAuthenticator) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			token := extractToken(r)
 			if token != "" {
-				sess, err := sessions.FindByID(r.Context(), token)
+				user, err := auth.Authenticate(r.Context(), token)
 				if err == nil {
-					var freshUser *domain.User
-					freshUser, err = users.FindByID(r.Context(), sess.User.GetID())
-					if err == nil {
-						r = r.WithContext(WithUser(r.Context(), freshUser))
-					}
+					r = r.WithContext(WithUser(r.Context(), user))
 				}
 				if err != nil && !errors.Is(err, domain.ErrNotFound) {
 					writeError(w, err)
@@ -86,7 +77,7 @@ type userDTO struct {
 	Role        refDTO              `json:"role"`
 }
 
-type sessionDTO struct {
+type loginResponse struct {
 	Token string  `json:"token"`
 	User  userDTO `json:"user"`
 }
@@ -128,21 +119,21 @@ func login(uc AuthUseCases) http.HandlerFunc {
 		if !decodeBody(w, r, &req) {
 			return
 		}
-		sess, err := uc.Login(r.Context(), req.Email, req.Password)
+		token, user, err := uc.Login(r.Context(), req.Email, req.Password)
 		if err != nil {
 			writeError(w, err)
 			return
 		}
 		http.SetCookie(w, &http.Cookie{
 			Name:     "session_id",
-			Value:    sess.ID,
+			Value:    token,
 			Path:     "/",
 			HttpOnly: true,
 			SameSite: http.SameSiteLaxMode,
 		})
-		writeJSON(w, http.StatusOK, sessionDTO{
-			Token: sess.ID,
-			User:  toUserDTO(sess.User),
+		writeJSON(w, http.StatusOK, loginResponse{
+			Token: token,
+			User:  toUserDTO(user),
 		})
 	}
 }

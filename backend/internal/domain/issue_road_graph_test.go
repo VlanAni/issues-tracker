@@ -47,17 +47,17 @@ func TestNewStatus(t *testing.T) {
 	assert.Empty(t, (*Status)(nil).GetName())
 }
 
-func TestLifecycle_AddStatusRejectsDuplicateNames(t *testing.T) {
-	l := &Lifecycle{}
-	require.NoError(t, l.AddStatus(&Status{ID: "open", Name: "Open"}))
+func TestIssueRoadGraph_AddStatusRejectsDuplicateNames(t *testing.T) {
+	graph := &IssueRoadGraph{}
+	require.NoError(t, graph.AddStatus(&Status{ID: "open", Name: "Open"}))
 
-	assert.ErrorIs(t, l.AddStatus(&Status{Name: "Open"}), ErrStatusExists)
-	assert.ErrorIs(t, l.AddStatus(&Status{Name: "  oPEN "}), ErrStatusExists, "case and surrounding spaces do not matter")
-	assert.Error(t, l.AddStatus(nil))
-	assert.Len(t, l.GetStatuses(), 1, "rejected statuses are not added")
+	assert.ErrorIs(t, graph.AddStatus(&Status{Name: "Open"}), ErrStatusExists)
+	assert.ErrorIs(t, graph.AddStatus(&Status{Name: "  oPEN "}), ErrStatusExists, "case and surrounding spaces do not matter")
+	assert.Error(t, graph.AddStatus(nil))
+	assert.Len(t, graph.GetStatuses(), 1, "rejected statuses are not added")
 
-	require.NoError(t, l.AddStatus(&Status{Name: "Done"}))
-	assert.Len(t, l.GetStatuses(), 2)
+	require.NoError(t, graph.AddStatus(&Status{Name: "Done"}))
+	assert.Len(t, graph.GetStatuses(), 2)
 }
 
 // ---------------------------------------------------------------- LC-2: transitions
@@ -83,24 +83,24 @@ func TestNewTransitionRule(t *testing.T) {
 	assert.Contains(t, ve.Fields, "toId")
 }
 
-func TestLifecycle_AddTransitionRuleAndFindRule(t *testing.T) {
+func TestIssueRoadGraph_AddTransitionRuleAndFindRule(t *testing.T) {
 	open, done, review := &Status{ID: "open"}, &Status{ID: "done"}, &Status{ID: "review"}
-	l := &Lifecycle{}
+	graph := &IssueRoadGraph{}
 
 	rule, _ := NewTransitionRule(open, done)
-	require.NoError(t, l.AddTransitionRule(rule))
+	require.NoError(t, graph.AddTransitionRule(rule))
 
-	assert.Same(t, rule, l.FindRule(open, done))
-	assert.Same(t, rule, l.FindRule(&Status{ID: "open"}, &Status{ID: "done"}), "statuses are compared by id")
-	assert.Nil(t, l.FindRule(done, open), "transitions are directed")
-	assert.Nil(t, l.FindRule(open, review))
-	assert.Nil(t, l.FindRule(nil, done))
-	assert.Nil(t, l.FindRule(&Status{}, &Status{}), "unsaved statuses never match")
+	assert.Same(t, rule, graph.FindRule(open, done))
+	assert.Same(t, rule, graph.FindRule(&Status{ID: "open"}, &Status{ID: "done"}), "statuses are compared by id")
+	assert.Nil(t, graph.FindRule(done, open), "transitions are directed")
+	assert.Nil(t, graph.FindRule(open, review))
+	assert.Nil(t, graph.FindRule(nil, done))
+	assert.Nil(t, graph.FindRule(&Status{}, &Status{}), "unsaved statuses never match")
 
 	duplicate, _ := NewTransitionRule(open, done)
-	assert.ErrorIs(t, l.AddTransitionRule(duplicate), ErrTransitionExists)
-	assert.Error(t, l.AddTransitionRule(nil))
-	assert.Len(t, l.GetRules(), 1)
+	assert.ErrorIs(t, graph.AddTransitionRule(duplicate), ErrTransitionExists)
+	assert.Error(t, graph.AddTransitionRule(nil))
+	assert.Len(t, graph.GetRules(), 1)
 }
 
 // ---------------------------------------------------------------- LC-3: roles of a transition
@@ -168,7 +168,7 @@ func TestTransitionRule_IsAllowedFor(t *testing.T) {
 	assert.False(t, build(true).IsAllowedFor(unsaved, &Issue{Author: &User{}}), "an empty id never matches")
 }
 
-func TestLifecycle_CheckTransition(t *testing.T) {
+func TestIssueRoadGraph_CheckTransition(t *testing.T) {
 	open, review, done := &Status{ID: "open"}, &Status{ID: "review"}, &Status{ID: "done"}
 	qa := &Role{ID: "qa"}
 	author := &User{ID: "alice", Role: &Role{ID: "member"}}
@@ -176,14 +176,14 @@ func TestLifecycle_CheckTransition(t *testing.T) {
 	stranger := &User{ID: "carol", Role: &Role{ID: "member"}}
 	issue := &Issue{Author: author, Status: open}
 
-	l := &Lifecycle{}
+	graph := &IssueRoadGraph{}
 	toReview, _ := NewTransitionRule(open, review)
 	toReview.SetAllowAuthor(true)
 	toDone, _ := NewTransitionRule(open, done)
 	toDone.AddRole(qa)
 	locked, _ := NewTransitionRule(review, done) // exists, but nobody may use it
 	for _, r := range []*TransitionRule{toReview, toDone, locked} {
-		require.NoError(t, l.AddTransitionRule(r))
+		require.NoError(t, graph.AddTransitionRule(r))
 	}
 
 	tests := []struct {
@@ -202,7 +202,7 @@ func TestLifecycle_CheckTransition(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			ok, err := l.CheckTransition(issue, tc.user, tc.target)
+			ok, err := graph.CheckTransition(issue, tc.user, tc.target)
 			assert.Equal(t, tc.allowed, ok)
 			assert.ErrorIs(t, err, tc.err)
 		})
@@ -210,16 +210,16 @@ func TestLifecycle_CheckTransition(t *testing.T) {
 
 	// review -> done exists but has no roles and no author flag
 	inReview := &Issue{Author: author, Status: review}
-	ok, err := l.CheckTransition(inReview, tester, done)
+	ok, err := graph.CheckTransition(inReview, tester, done)
 	assert.False(t, ok)
 	assert.ErrorIs(t, err, ErrForbidden)
 
 	// the direction matters: done -> open was never defined
-	ok, err = l.CheckTransition(&Issue{Author: author, Status: done}, tester, open)
+	ok, err = graph.CheckTransition(&Issue{Author: author, Status: done}, tester, open)
 	assert.False(t, ok)
 	assert.ErrorIs(t, err, ErrTransitionNotAllowed)
 
-	_, err = l.CheckTransition(&Issue{Author: author}, tester, done)
+	_, err = graph.CheckTransition(&Issue{Author: author}, tester, done)
 	assert.Error(t, err, "an issue without a status cannot be moved")
 }
 

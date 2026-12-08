@@ -151,7 +151,7 @@ func (i *Issue) GetDueDate() *Date {
 }
 
 // ChangeStatus is `issue.changeStatus(targetStatus)` from the LC-4 sequence diagram.
-// Whether the transition is allowed is decided by Lifecycle.CheckTransition before this is called.
+// Whether the transition is allowed is decided by IssueRoadGraph.CheckTransition before this is called.
 func (i *Issue) ChangeStatus(target *Status) error {
 	if target == nil || target.ID == "" {
 		return NewValidation("statusId", "is required")

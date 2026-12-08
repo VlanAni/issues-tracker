@@ -111,40 +111,13 @@ func (m *ma23RoleRepo) FindByID(_ context.Context, id string) (*domain.Role, err
 	return r, nil
 }
 
-type mockSessionRepo struct {
-	log       *callLog
-	saveErr   error
-	deleteErr error
-	closed    bool
-	saved     *domain.Session
-}
-
-func (m *mockSessionRepo) SaveSession(_ context.Context, u *domain.User) (*domain.Session, error) {
-	m.log.add("SessionRepository.SaveSession(%s)", u.GetID())
-	if m.saveErr != nil {
-		return nil, m.saveErr
-	}
-	sess := &domain.Session{ID: "SES-1", User: u}
-	m.saved = sess
-	return sess, nil
-}
-
-func (m *mockSessionRepo) DeleteByUserID(_ context.Context, userID string) (bool, error) {
-	m.log.add("SessionRepository.DeleteByUserID(%s)", userID)
-	if m.deleteErr != nil {
-		return false, m.deleteErr
-	}
-	return m.closed, nil
-}
-
 // ================================================================ MA-2 login & logout
 
 type authFixture struct {
-	log      *callLog
-	users    *ma23UserRepo
-	roles    *ma23RoleRepo
-	sessions *mockSessionRepo
-	svc      *service.AuthService
+	log   *callLog
+	users *ma23UserRepo
+	roles *ma23RoleRepo
+	svc   *service.AuthService
 }
 
 func newAuthFixture(t *testing.T) *authFixture {
@@ -163,38 +136,33 @@ func newAuthFixture(t *testing.T) *authFixture {
 		byID:    map[string]*domain.User{"USR-1": bob},
 	}
 	roles := &ma23RoleRepo{log: log, byID: map[string]*domain.Role{"user": role}}
-	sessions := &mockSessionRepo{log: log, closed: true}
-	svc := service.NewAuthService(users, roles, &stubHasher{log: log}, sessions)
-	return &authFixture{log: log, users: users, roles: roles, sessions: sessions, svc: svc}
+	svc := service.NewAuthService(users, roles, &stubHasher{log: log})
+	return &authFixture{log: log, users: users, roles: roles, svc: svc}
 }
 
-func TestLogin_FollowsTheSequenceDiagram(t *testing.T) {
+func TestLoginAuthenticatesWithCurrentUser(t *testing.T) {
 	f := newAuthFixture(t)
-
-	sess, err := f.svc.Login(ctx, "  Bob@Example.COM ", "s3cretpass1")
-
+	token, user, err := f.svc.Login(ctx, "  Bob@Example.COM ", "s3cretpass1")
 	require.NoError(t, err)
-	require.NotNil(t, sess)
-	assert.Equal(t, "SES-1", sess.ID)
-	assert.Equal(t, "USR-1", sess.User.GetID())
-	assert.Equal(t, "user", sess.User.Role.ID)
-	assert.Equal(t, []string{
-		"UserRepository.FindByEmail(bob@example.com)",
-		"SessionRepository.SaveSession(USR-1)",
-	}, f.log.entries)
+	require.NotEmpty(t, token)
+	require.Equal(t, "USR-1", user.ID)
+	f.users.byID[user.ID].Role = &domain.Role{ID: "changed"}
+	current, err := f.svc.Authenticate(ctx, token)
+	require.NoError(t, err)
+	assert.Equal(t, "changed", current.Role.ID)
 }
 
 func TestLogin_UnsuccessfulFlows(t *testing.T) {
 	t.Run("unknown email", func(t *testing.T) {
 		f := newAuthFixture(t)
-		_, err := f.svc.Login(ctx, "ghost@example.com", "s3cretpass1")
+		_, _, err := f.svc.Login(ctx, "ghost@example.com", "s3cretpass1")
 		assert.ErrorIs(t, err, domain.ErrInvalidCredentials)
 		assert.Equal(t, []string{"UserRepository.FindByEmail(ghost@example.com)"}, f.log.entries)
 	})
 
 	t.Run("wrong password", func(t *testing.T) {
 		f := newAuthFixture(t)
-		_, err := f.svc.Login(ctx, "bob@example.com", "wrong-pass")
+		_, _, err := f.svc.Login(ctx, "bob@example.com", "wrong-pass")
 		assert.ErrorIs(t, err, domain.ErrInvalidCredentials)
 		assert.Equal(t, []string{"UserRepository.FindByEmail(bob@example.com)"}, f.log.entries, "no session is saved")
 	})
@@ -202,30 +170,46 @@ func TestLogin_UnsuccessfulFlows(t *testing.T) {
 	t.Run("role without VIEW_ISSUE permission is denied", func(t *testing.T) {
 		f := newAuthFixture(t)
 		f.users.byEmail["bob@example.com"].Role = &domain.Role{ID: "none", Permissions: nil}
-		_, err := f.svc.Login(ctx, "bob@example.com", "s3cretpass1")
+		_, _, err := f.svc.Login(ctx, "bob@example.com", "s3cretpass1")
 		assert.ErrorIs(t, err, domain.ErrForbidden)
 		assert.Equal(t, []string{"UserRepository.FindByEmail(bob@example.com)"}, f.log.entries)
 	})
 
 	t.Run("empty credentials", func(t *testing.T) {
 		f := newAuthFixture(t)
-		_, err := f.svc.Login(ctx, "  ", "s3cretpass1")
+		_, _, err := f.svc.Login(ctx, "  ", "s3cretpass1")
 		assert.ErrorIs(t, err, domain.ErrInvalidCredentials)
 		assert.Empty(t, f.log.entries)
 	})
 }
 
-func TestLogout_FollowsTheSequenceDiagram(t *testing.T) {
+func TestLogoutRevokesOnlyTheUsersTokens(t *testing.T) {
 	f := newAuthFixture(t)
 	bob := f.users.byID["USR-1"]
-
-	closed, err := f.svc.Logout(ctx, bob)
-
+	other := *bob
+	other.ID, other.Email = "USR-2", "other@example.com"
+	f.users.byEmail[other.Email] = &other
+	f.users.byID[other.ID] = &other
+	first, _, err := f.svc.Login(ctx, bob.Email, "s3cretpass1")
 	require.NoError(t, err)
-	assert.True(t, closed)
-	assert.Equal(t, []string{
-		"SessionRepository.DeleteByUserID(USR-1)",
-	}, f.log.entries)
+	second, _, err := f.svc.Login(ctx, bob.Email, "s3cretpass1")
+	require.NoError(t, err)
+	require.NotEqual(t, first, second)
+	remaining, _, err := f.svc.Login(ctx, other.Email, "s3cretpass1")
+	require.NoError(t, err)
+	closed, err := f.svc.Logout(ctx, bob)
+	require.NoError(t, err)
+	require.True(t, closed)
+	for _, token := range []string{first, second} {
+		_, err := f.svc.Authenticate(ctx, token)
+		require.ErrorIs(t, err, domain.ErrNotFound)
+	}
+	user, err := f.svc.Authenticate(ctx, remaining)
+	require.NoError(t, err)
+	require.Equal(t, other.ID, user.ID)
+	closed, err = f.svc.Logout(ctx, bob)
+	require.NoError(t, err)
+	require.False(t, closed)
 }
 
 func TestLogout_RequiresAuthenticatedUser(t *testing.T) {

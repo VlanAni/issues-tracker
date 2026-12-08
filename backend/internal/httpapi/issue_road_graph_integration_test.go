@@ -444,21 +444,21 @@ func TestDefineStatusUsesCurrentRole(t *testing.T) {
 	require.Equal(t, http.StatusCreated, status, string(raw))
 }
 
-// ================================================================ LifecycleRepo
+// ================================================================ IssueRoadGraphRepo
 
-func TestLifecycleRepo_SavingNeverErasesAnotherAdministratorsWork(t *testing.T) {
+func TestIssueRoadGraphRepo_SavingNeverErasesAnotherAdministratorsWork(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	lifecycles, roles, statuses := repository.NewLifecycleRepo(e.admin), repository.NewRoleRepo(e.admin), repository.NewStatusRepo(e.admin)
+	graphs, roles, statuses := repository.NewIssueRoadGraphRepo(e.admin), repository.NewRoleRepo(e.admin), repository.NewStatusRepo(e.admin)
 	open, _ := statuses.FindByID(ctx, "open")
 	done, _ := statuses.FindByID(ctx, "done")
 	qa, _ := roles.FindByID(ctx, "qa")
 	member, _ := roles.FindByID(ctx, "member")
 
 	// two administrators read the same graph, then each adds a different transition
-	first, err := lifecycles.GetLifecycle(ctx)
+	first, err := graphs.GetIssueRoadGraph(ctx)
 	require.NoError(t, err)
-	second, err := lifecycles.GetLifecycle(ctx)
+	second, err := graphs.GetIssueRoadGraph(ctx)
 	require.NoError(t, err)
 	r1, _ := domain.NewTransitionRule(open, done)
 	r1.AddRole(qa)
@@ -468,9 +468,9 @@ func TestLifecycleRepo_SavingNeverErasesAnotherAdministratorsWork(t *testing.T) 
 	r2.SetAllowAuthor(true)
 	require.NoError(t, second.AddTransitionRule(r2))
 
-	_, err = lifecycles.Save(ctx, first)
+	_, err = graphs.Save(ctx, first)
 	require.NoError(t, err)
-	saved, err := lifecycles.Save(ctx, second) // `second` knows nothing about r1
+	saved, err := graphs.Save(ctx, second) // `second` knows nothing about r1
 	require.NoError(t, err)
 
 	require.Len(t, saved.GetRules(), 2, "both transitions survive")
@@ -486,20 +486,20 @@ func TestLifecycleRepo_SavingNeverErasesAnotherAdministratorsWork(t *testing.T) 
 	assert.Equal(t, "open", saved.GetStatuses()[0].ID, "statuses come in the order they were defined")
 }
 
-func TestLifecycleRepo_AFailedSaveLeavesNothingBehind(t *testing.T) {
+func TestIssueRoadGraphRepo_AFailedSaveLeavesNothingBehind(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	lifecycles, statuses := repository.NewLifecycleRepo(e.admin), repository.NewStatusRepo(e.admin)
+	graphs, statuses := repository.NewIssueRoadGraphRepo(e.admin), repository.NewStatusRepo(e.admin)
 	open, _ := statuses.FindByID(ctx, "open")
 	done, _ := statuses.FindByID(ctx, "done")
 
-	lc, err := lifecycles.GetLifecycle(ctx)
+	graph, err := graphs.GetIssueRoadGraph(ctx)
 	require.NoError(t, err)
 	rule, _ := domain.NewTransitionRule(open, done)
 	rule.AddRole(&domain.Role{ID: "no-such-role"}) // does not exist
-	require.NoError(t, lc.AddTransitionRule(rule))
+	require.NoError(t, graph.AddTransitionRule(rule))
 
-	_, err = lifecycles.Save(ctx, lc)
+	_, err = graphs.Save(ctx, graph)
 
 	assert.Error(t, err, "an unknown role is an error, not silently skipped")
 	assert.Equal(t, 0, e.count(t, "SELECT COUNT(*) FROM TransitionRules"), "the transaction was rolled back")
@@ -515,7 +515,7 @@ func TestStatusRepo_SaveAssignsTheIDInPlaceAndRenames(t *testing.T) {
 	saved, err := statuses.Save(ctx, fresh)
 	require.NoError(t, err)
 	assert.Regexp(t, `^STS-\d+$`, saved.ID)
-	assert.Equal(t, saved.ID, fresh.ID, "the object that is part of the lifecycle gets the stored id")
+	assert.Equal(t, saved.ID, fresh.ID, "the object that is part of the graph gets the stored id")
 
 	saved.Name = "Code Review"
 	renamed, err := statuses.Save(ctx, saved)

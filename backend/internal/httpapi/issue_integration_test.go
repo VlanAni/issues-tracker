@@ -78,7 +78,7 @@ func newEnv(t *testing.T) *env {
 	admin.MustExec("CREATE USER IF NOT EXISTS '" + testAppUser + "'@'%' IDENTIFIED BY '" + testAppPass + "'")
 	admin.MustExec("GRANT SELECT, INSERT, UPDATE, DELETE ON " + testDB + ".* TO '" + testAppUser + "'@'%'")
 
-	// The tests below exercise a different lifecycle and role matrix from the bootstrap catalog.
+	// The tests below exercise a different graph and role matrix from the bootstrap catalog.
 	for _, table := range []string{"TransitionRules", "Statuses", "Roles", "IssueTypes", "Priorities"} {
 		admin.MustExec("DELETE FROM " + table)
 	}
@@ -106,13 +106,13 @@ func newEnv(t *testing.T) *env {
 
 	repo := repository.NewIssueRepo(appDB)
 	sprintRepo := repository.NewSprintRepo(appDB)
-	lifecycleRepo := repository.NewLifecycleRepo(appDB)
-	lifecycleSvc := service.NewLifecycleService(lifecycleRepo, repository.NewStatusRepo(appDB), repository.NewRoleRepo(appDB))
+	issueRoadGraphRepo := repository.NewIssueRoadGraphRepo(appDB)
+	issueRoadGraphSvc := service.NewIssueRoadGraphService(issueRoadGraphRepo, repository.NewStatusRepo(appDB), repository.NewRoleRepo(appDB))
 	srv := httptest.NewServer(httpapi.NewRouter(
-		service.NewIssueService(repo, sprintRepo, lifecycleRepo),
+		service.NewIssueService(repo, sprintRepo, issueRoadGraphRepo),
 		testAuth(repository.NewUserRepo(admin)),
-		httpapi.WithLifecycle(lifecycleSvc),
-		httpapi.WithCatalog(repository.NewCatalogRepo(appDB), lifecycleRepo, sprintRepo),
+		httpapi.WithIssueRoadGraph(issueRoadGraphSvc),
+		httpapi.WithCatalog(repository.NewCatalogRepo(appDB), issueRoadGraphRepo, sprintRepo),
 		httpapi.WithBoard(service.NewBoardService(repo)),
 	))
 	t.Cleanup(func() { srv.Close(); appDB.Close(); admin.Close() })

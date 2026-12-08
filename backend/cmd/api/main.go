@@ -33,14 +33,14 @@ func main() {
 	}
 	defer db.Close()
 	users, roles := repository.NewUserRepo(db), repository.NewRoleRepo(db)
-	sessions := repository.NewSessionRepo()
+	auth := service.NewAuthService(users, roles, service.BcryptHasher{})
 	issues, sprints := repository.NewIssueRepo(db), repository.NewSprintRepo(db)
-	graph := repository.NewLifecycleRepo(db)
+	graph := repository.NewIssueRoadGraphRepo(db)
 	router := httpapi.NewRouter(service.NewIssueService(issues, sprints, graph),
-		httpapi.SessionAuthenticator(sessions, users),
-		httpapi.WithAuth(service.NewAuthService(users, roles, service.BcryptHasher{}, sessions)),
+		httpapi.AuthenticateRequests(auth),
+		httpapi.WithAuth(auth),
 		httpapi.WithRoles(service.NewRoleService(roles, users)),
-		httpapi.WithLifecycle(service.NewLifecycleService(graph, repository.NewStatusRepo(db), roles)),
+		httpapi.WithIssueRoadGraph(service.NewIssueRoadGraphService(graph, repository.NewStatusRepo(db), roles)),
 		httpapi.WithSprints(service.NewSprintService(sprints, issues)),
 		httpapi.WithBoard(service.NewBoardService(issues)),
 		httpapi.WithCatalog(repository.NewCatalogRepo(db), graph, sprints))
