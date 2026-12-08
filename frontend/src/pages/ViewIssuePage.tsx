@@ -9,6 +9,10 @@ import styles from './ViewIssuePage.module.css';
 
 export function ViewIssuePage() {
   const { id = '' } = useParams();
+  return <IssueCard key={id} id={id} />;
+}
+
+function IssueCard({ id }: { id: string }) {
   const navigate = useNavigate();
   const meta = useMeta();
 
@@ -19,6 +23,9 @@ export function ViewIssuePage() {
   const [selectedStatus, setSelectedStatus] = useState('');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
+  const [savingStatus, setSavingStatus] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [revision, setRevision] = useState(0);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -49,17 +56,23 @@ export function ViewIssuePage() {
     return () => {
       active = false;
     };
-  }, [id]);
+  }, [id, revision]);
 
   const handleApplyStatus = async () => {
-    if (!issue || !selectedStatus || selectedStatus === issue.status.id) return;
+    if (savingStatus || !issue || !selectedStatus || selectedStatus === issue.status.id) return;
     setStatusMsg(null);
+    setNotice('');
+    setSavingStatus(true);
     try {
-      const updated = await changeIssueStatus(issue.id, selectedStatus);
+      const updated = await changeIssueStatus(issue.id, selectedStatus, issue.version);
+      setNotice(`Status changed to ${updated.status.name}.`);
       setIssue(updated);
       setSelectedStatus(updated.status.id);
     } catch (err) {
+      setSelectedStatus(issue.status.id);
       setStatusMsg(err instanceof ApiError ? err.message : 'Failed to change status');
+    } finally {
+      setSavingStatus(false);
     }
   };
 
@@ -99,7 +112,8 @@ export function ViewIssuePage() {
     );
   }
 
-  const statusOptions = meta.statuses.length > 0 ? meta.statuses : [issue.status];
+  const targets = meta.transitions.filter(rule => rule.from.id === issue.status.id);
+  const statusOptions = [issue.status, ...targets.map(rule => rule.to)];
 
   return (
     <div className={styles.card}>
@@ -138,6 +152,7 @@ export function ViewIssuePage() {
               <select
                 aria-label="Status"
                 className={styles.statusSelect}
+                disabled={savingStatus || targets.length === 0}
                 value={selectedStatus}
                 onChange={(e) => setSelectedStatus(e.target.value)}
               >
@@ -184,9 +199,16 @@ export function ViewIssuePage() {
         )}
       </div>
 
+      {notice && <p role="status">{notice}</p>}
       {(statusMsg || meta.error) && (
         <div className={styles.errorBox} role="alert">
-          {statusMsg ?? meta.error}
+          {statusMsg ?? meta.error}{' '}
+          <button type="button" className={styles.btn} onClick={() => {
+            setStatusMsg(null);
+            setNotice('');
+            meta.reload();
+            setRevision(n => n + 1);
+          }}>Reload</button>
         </div>
       )}
 
@@ -194,7 +216,7 @@ export function ViewIssuePage() {
         <button type="button" className={styles.btn} onClick={() => navigate('/')}>
           Back to Board
         </button>
-        <button type="button" className={styles.btn} onClick={handleApplyStatus}>
+        <button type="button" className={styles.btn} disabled={savingStatus || selectedStatus === issue.status.id} onClick={handleApplyStatus}>
           Apply New Status
         </button>
       </div>

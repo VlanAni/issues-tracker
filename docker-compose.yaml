@@ -49,6 +49,16 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
 
+  frontend:
+    build: ./frontend
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-5173}:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+
   migrate-down:
     <<: *migrate
     profiles: ["tools"]

@@ -3,6 +3,7 @@ import { BrowserRouter, Link, Route, Routes, useNavigate } from 'react-router-do
 import { CreateIssuePage } from './pages/CreateIssuePage';
 import { EditIssuePage } from './pages/EditIssuePage';
 import { FillAttributesPage } from './pages/FillAttributesPage';
+import { LifecyclePage } from './pages/LifecyclePage';
 import { ViewIssuePage } from './pages/ViewIssuePage';
 
 function HomeStub() {
@@ -13,6 +14,7 @@ function HomeStub() {
     <div style={{ maxWidth: 640, margin: '32px auto', fontFamily: 'system-ui, sans-serif' }}>
       <h1>IssueTrack — Issue Management (IM-1 .. IM-5)</h1>
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 16 }}>
+        <Link to="/lifecycle">Lifecycle Settings</Link>
         <Link to="/issues/new">+ Create Issue</Link>
       </div>
       <form
@@ -39,6 +41,7 @@ export function App() {
     <BrowserRouter>
       <Routes>
         <Route path="/" element={<HomeStub />} />
+        <Route path="/lifecycle" element={<LifecyclePage />} />
         <Route path="/issues/new" element={<CreateIssuePage />} />
         <Route path="/issues/:id" element={<ViewIssuePage />} />
         <Route path="/issues/:id/attributes" element={<FillAttributesPage />} />

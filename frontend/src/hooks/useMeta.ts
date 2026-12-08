@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Lifecycle, Transition } from '../api/lifecycle';
+import { request } from '../api/request';
 import { ApiError, Ref } from '../types/issue';
 
 export interface MetaData {
@@ -6,41 +8,11 @@ export interface MetaData {
   types: Ref[];
   priorities: Ref[];
   statuses: Ref[];
+  transitions: Transition[];
   users: Ref[];
   loading: boolean;
   error: string | null;
   reload: () => void;
-}
-
-function getAuthToken(): string | null {
-  try {
-    return typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function'
-      ? localStorage.getItem('auth_token')
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-async function fetchJson<T>(path: string): Promise<T> {
-  const headers: Record<string, string> = {};
-  const token = getAuthToken();
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
-
-  const resp = await fetch(path, { headers, credentials: 'include' });
-  const text = await resp.text();
-  const data = text ? JSON.parse(text) : null;
-
-  if (!resp.ok) {
-    throw new ApiError(
-      resp.status,
-      data?.error || `Failed to load ${path} (HTTP ${resp.status})`,
-      data?.fields,
-    );
-  }
-  return data as T;
 }
 
 export function useMeta(): MetaData {
@@ -48,6 +20,7 @@ export function useMeta(): MetaData {
   const [types, setTypes] = useState<Ref[]>([]);
   const [priorities, setPriorities] = useState<Ref[]>([]);
   const [statuses, setStatuses] = useState<Ref[]>([]);
+  const [transitions, setTransitions] = useState<Transition[]>([]);
   const [users, setUsers] = useState<Ref[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -63,17 +36,18 @@ export function useMeta(): MetaData {
     setError(null);
 
     Promise.all([
-      fetchJson<Ref[]>('/api/issue-types'),
-      fetchJson<Ref[]>('/api/priorities'),
-      fetchJson<Ref[]>('/api/users'),
-      fetchJson<{ statuses: Ref[] }>('/api/lifecycle'),
-      fetchJson<{ name: string }>('/api/auth/me'),
+      request<Ref[]>('/api/issue-types'),
+      request<Ref[]>('/api/priorities'),
+      request<Ref[]>('/api/users'),
+      request<Lifecycle>('/api/lifecycle'),
+      request<{ name: string }>('/api/auth/me'),
     ])
       .then(([issueTypes, prios, userList, lifecycle, me]) => {
         if (!active) return;
         setTypes(issueTypes ?? []);
         setPriorities(prios ?? []);
         setUsers(userList ?? []);
+        setTransitions(lifecycle?.transitions ?? []);
         setStatuses(lifecycle?.statuses ?? []);
         setCurrentUserName(me?.name ?? '');
       })
@@ -94,5 +68,5 @@ export function useMeta(): MetaData {
     };
   }, [tick]);
 
-  return { currentUserName, types, priorities, statuses, users, loading, error, reload };
+  return { currentUserName, types, priorities, statuses, transitions, users, loading, error, reload };
 }
