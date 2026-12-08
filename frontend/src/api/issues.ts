@@ -6,12 +6,22 @@ import {
   Issue,
 } from '../types/issue';
 
+function getAuthToken(): string | null {
+  try {
+    return typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function'
+      ? localStorage.getItem('auth_token')
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  const token = localStorage.getItem('auth_token');
+  const token = getAuthToken();
   if (token && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${token}`);
   }
@@ -35,7 +45,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return data as T;
 }
 
-// IM-1: Create Issue
+// IM-1: Create Issue (все атрибуты за один запрос)
 export function createIssue(payload: CreateIssuePayload): Promise<Issue> {
   return request<Issue>('/api/issues', {
     method: 'POST',
@@ -51,7 +61,7 @@ export function createIssue(payload: CreateIssuePayload): Promise<Issue> {
   });
 }
 
-// IM-2: Fill issue attributes
+// IM-2: Fill issue attributes (с передачей version для защиты от затирания)
 export function fillIssueAttributes(id: string, payload: FillAttributesPayload): Promise<Issue> {
   return request<Issue>(`/api/issues/${encodeURIComponent(id)}`, {
     method: 'PUT',
@@ -99,10 +109,10 @@ export function deleteIssue(id: string): Promise<{ deleted: boolean }> {
   });
 }
 
-// Для кнопки Apply New Status на экране просмотра задачи (IM-3)
-export function changeIssueStatus(id: string, statusId: string): Promise<Issue> {
+// Смена статуса на экране просмотра задачи (IM-3)
+export function changeIssueStatus(id: string, statusId: string, version: string): Promise<Issue> {
   return request<Issue>(`/api/issues/${encodeURIComponent(id)}/status`, {
     method: 'POST',
-    body: JSON.stringify({ statusId }),
+    body: JSON.stringify({ statusId, version }),
   });
 }

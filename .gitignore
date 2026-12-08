@@ -1,3 +1,5 @@
 .env
 *.exe
 frontend/node_modules/
+/frontend/dist/
+/frontend/*.tsbuildinfo
