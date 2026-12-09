@@ -21,13 +21,13 @@ func (noSprints) FindByIssue(context.Context, *domain.Issue) (*domain.Sprint, er
 
 func (noSprints) Save(_ context.Context, s *domain.Sprint) (*domain.Sprint, error) { return s, nil }
 
-// noLifecycle is the empty status graph: the tests in this file never change an issue's status.
-type noLifecycle struct{}
+// noIssueRoadGraph is the empty status graph: the tests in this file never change an issue's status.
+type noIssueRoadGraph struct{}
 
-func (noLifecycle) GetLifecycle(context.Context) (*domain.Lifecycle, error) {
-	return &domain.Lifecycle{}, nil
+func (noIssueRoadGraph) GetIssueRoadGraph(context.Context) (*domain.IssueRoadGraph, error) {
+	return &domain.IssueRoadGraph{}, nil
 }
-func (noLifecycle) Save(_ context.Context, l *domain.Lifecycle) (*domain.Lifecycle, error) {
+func (noIssueRoadGraph) Save(_ context.Context, l *domain.IssueRoadGraph) (*domain.IssueRoadGraph, error) {
 	return l, nil
 }
 
@@ -149,7 +149,7 @@ func fieldsOf(t *testing.T, err error) map[string]string {
 
 func TestCreateIssue_PermissionIsCheckedFirst(t *testing.T) {
 	repo := newFakeRepo()
-	svc := NewIssueService(repo, noSprints{}, noLifecycle{})
+	svc := NewIssueService(repo, noSprints{}, noIssueRoadGraph{})
 
 	_, err := svc.CreateIssueWithAttributes(context.Background(), AttributeData{Name: "x", TypeID: "bug"}, nil)
 	assert.ErrorIs(t, err, domain.ErrUnauthorized)
@@ -164,7 +164,7 @@ func TestCreateIssue_PermissionIsCheckedFirst(t *testing.T) {
 
 func TestCreateIssue_FollowsTheSequenceDiagram(t *testing.T) {
 	repo := newFakeRepo()
-	svc := NewIssueService(repo, noSprints{}, noLifecycle{})
+	svc := NewIssueService(repo, noSprints{}, noIssueRoadGraph{})
 	// 01:30 on 10 Nov in UTC+3 is still 9 Nov in UTC
 	svc.now = func() time.Time { return time.Date(2026, 11, 10, 1, 30, 0, 0, time.FixedZone("UTC+3", 3*3600)) }
 	author := member()
@@ -199,7 +199,7 @@ func TestCreateIssue_RejectsInvalidInput(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := newFakeRepo()
-			_, err := NewIssueService(repo, noSprints{}, noLifecycle{}).CreateIssueWithAttributes(context.Background(), AttributeData{Name: tc.issueName, TypeID: tc.typeID, Description: tc.description}, member())
+			_, err := NewIssueService(repo, noSprints{}, noIssueRoadGraph{}).CreateIssueWithAttributes(context.Background(), AttributeData{Name: tc.issueName, TypeID: tc.typeID, Description: tc.description}, member())
 			assert.Contains(t, fieldsOf(t, err), tc.field)
 			assert.Zero(t, repo.saves, "an invalid issue is never saved")
 		})
@@ -209,7 +209,7 @@ func TestCreateIssue_RejectsInvalidInput(t *testing.T) {
 func TestCreateIssue_NoInitialStatusConfigured(t *testing.T) {
 	repo := newFakeRepo()
 	repo.initial = nil
-	_, err := NewIssueService(repo, noSprints{}, noLifecycle{}).CreateIssueWithAttributes(context.Background(), AttributeData{Name: "Fix", TypeID: "bug"}, member())
+	_, err := NewIssueService(repo, noSprints{}, noIssueRoadGraph{}).CreateIssueWithAttributes(context.Background(), AttributeData{Name: "Fix", TypeID: "bug"}, member())
 	assert.ErrorIs(t, err, domain.ErrNoInitialStatus)
 	assert.Zero(t, repo.saves)
 }
@@ -218,7 +218,7 @@ func TestCreateIssue_RepositoryFailureIsReturned(t *testing.T) {
 	boom := errors.New("connection refused")
 	repo := newFakeRepo()
 	repo.saveErr = boom
-	_, err := NewIssueService(repo, noSprints{}, noLifecycle{}).CreateIssueWithAttributes(context.Background(), AttributeData{Name: "Fix", TypeID: "bug"}, member())
+	_, err := NewIssueService(repo, noSprints{}, noIssueRoadGraph{}).CreateIssueWithAttributes(context.Background(), AttributeData{Name: "Fix", TypeID: "bug"}, member())
 	assert.ErrorIs(t, err, boom)
 }
 
@@ -242,7 +242,7 @@ func TestFillAttributes_AccessRules(t *testing.T) {
 	issue := existingIssue()
 	issue.Assignee = &domain.User{ID: "bob"}
 	repo.issues["ISS-1"] = issue
-	svc := NewIssueService(repo, noSprints{}, noLifecycle{})
+	svc := NewIssueService(repo, noSprints{}, noIssueRoadGraph{})
 	ctx := context.Background()
 
 	_, err := svc.FillAttributes(ctx, "ISS-1", validAttrs(), nil)
@@ -266,7 +266,7 @@ func TestFillAttributes_ChangesAttributesButNotAuthorOrStatus(t *testing.T) {
 	repo := newFakeRepo()
 	repo.issues["ISS-1"] = existingIssue()
 
-	updated, err := NewIssueService(repo, noSprints{}, noLifecycle{}).FillAttributes(context.Background(), "ISS-1", validAttrs(), member())
+	updated, err := NewIssueService(repo, noSprints{}, noIssueRoadGraph{}).FillAttributes(context.Background(), "ISS-1", validAttrs(), member())
 	require.NoError(t, err)
 
 	assert.Equal(t, "ISS-1", updated.ID)
@@ -284,7 +284,7 @@ func TestFillAttributes_ReportsEveryProblemAtOnce(t *testing.T) {
 	attrs := validAttrs()
 	attrs.TypeID, attrs.PriorityID, attrs.AssigneeID = "epic", "urgent", ptr("nobody")
 
-	_, err := NewIssueService(repo, noSprints{}, noLifecycle{}).FillAttributes(context.Background(), "ISS-1", attrs, member())
+	_, err := NewIssueService(repo, noSprints{}, noIssueRoadGraph{}).FillAttributes(context.Background(), "ISS-1", attrs, member())
 	fields := fieldsOf(t, err)
 	for _, f := range []string{"typeId", "priorityId", "assigneeId"} {
 		assert.Contains(t, fields, f)
@@ -315,7 +315,7 @@ func TestFillAttributes_RequiredAndOptionalAttributes(t *testing.T) {
 			attrs := validAttrs()
 			tc.mutate(&attrs)
 
-			_, err := NewIssueService(repo, noSprints{}, noLifecycle{}).FillAttributes(context.Background(), "ISS-1", attrs, member())
+			_, err := NewIssueService(repo, noSprints{}, noIssueRoadGraph{}).FillAttributes(context.Background(), "ISS-1", attrs, member())
 			if tc.field == "" {
 				require.NoError(t, err)
 				if attrs.AssigneeID == nil || strings.TrimSpace(*attrs.AssigneeID) == "" {
@@ -334,7 +334,7 @@ func TestFillAttributes_ConcurrentModificationIsReported(t *testing.T) {
 	repo.issues["ISS-1"] = existingIssue()
 	repo.saveErr = domain.ErrConflict
 
-	_, err := NewIssueService(repo, noSprints{}, noLifecycle{}).FillAttributes(context.Background(), "ISS-1", validAttrs(), member())
+	_, err := NewIssueService(repo, noSprints{}, noIssueRoadGraph{}).FillAttributes(context.Background(), "ISS-1", validAttrs(), member())
 	assert.ErrorIs(t, err, domain.ErrConflict)
 }
 
@@ -345,7 +345,7 @@ func TestViewIssue_AccessAndPermissionRules(t *testing.T) {
 	issue := existingIssue()
 	issue.Assignee = &domain.User{ID: "bob", Name: "Bob"}
 	repo.issues["ISS-1"] = issue
-	svc := NewIssueService(repo, noSprints{}, noLifecycle{})
+	svc := NewIssueService(repo, noSprints{}, noIssueRoadGraph{})
 	ctx := context.Background()
 
 	_, err := svc.ViewIssue(ctx, "ISS-1", nil)
@@ -383,7 +383,7 @@ func TestEditIssue_AccessAndPermissionRules(t *testing.T) {
 	issue := existingIssue()
 	issue.Assignee = &domain.User{ID: "bob", Name: "Bob"}
 	repo.issues["ISS-1"] = issue
-	svc := NewIssueService(repo, noSprints{}, noLifecycle{})
+	svc := NewIssueService(repo, noSprints{}, noIssueRoadGraph{})
 	ctx := context.Background()
 
 	_, err := svc.EditIssue(ctx, "ISS-1", validAttrs(), "v1", nil)
@@ -414,7 +414,7 @@ func TestEditIssue_AccessAndPermissionRules(t *testing.T) {
 func TestEditIssue_FollowsTheSequenceDiagram(t *testing.T) {
 	repo := newFakeRepo()
 	repo.issues["ISS-1"] = existingIssue()
-	svc := NewIssueService(repo, noSprints{}, noLifecycle{})
+	svc := NewIssueService(repo, noSprints{}, noIssueRoadGraph{})
 
 	updated, err := svc.EditIssue(context.Background(), "ISS-1", validAttrs(), "v1", userWith("alice", domain.EditIssue))
 	require.NoError(t, err)
@@ -431,7 +431,7 @@ func TestEditIssue_FollowsTheSequenceDiagram(t *testing.T) {
 func TestEditIssue_DetectsVersionConflictBeforeLookupAndOnSave(t *testing.T) {
 	repo := newFakeRepo()
 	repo.issues["ISS-1"] = existingIssue() // version is "v1"
-	svc := NewIssueService(repo, noSprints{}, noLifecycle{})
+	svc := NewIssueService(repo, noSprints{}, noIssueRoadGraph{})
 
 	_, err := svc.EditIssue(context.Background(), "ISS-1", validAttrs(), "stale-version", userWith("alice", domain.EditIssue))
 	assert.ErrorIs(t, err, domain.ErrConflict)
@@ -447,7 +447,7 @@ func TestEditIssue_DetectsVersionConflictBeforeLookupAndOnSave(t *testing.T) {
 func TestEditIssue_ValidatesAttributes(t *testing.T) {
 	repo := newFakeRepo()
 	repo.issues["ISS-1"] = existingIssue()
-	svc := NewIssueService(repo, noSprints{}, noLifecycle{})
+	svc := NewIssueService(repo, noSprints{}, noIssueRoadGraph{})
 
 	bad := validAttrs()
 	bad.Name = "   "

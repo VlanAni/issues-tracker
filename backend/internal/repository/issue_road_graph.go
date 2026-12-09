@@ -10,14 +10,14 @@ import (
 	"github.com/maket12/issues-tracker/backend/internal/domain"
 )
 
-// LifecycleRepo implements service.LifecycleRepository on Statuses, TransitionRules and
+// IssueRoadGraphRepo implements service.IssueRoadGraphRepository on Statuses, TransitionRules and
 // TransitionRules_Roles.
-type LifecycleRepo struct{ db *sqlx.DB }
+type IssueRoadGraphRepo struct{ db *sqlx.DB }
 
-func NewLifecycleRepo(db *sqlx.DB) *LifecycleRepo { return &LifecycleRepo{db: db} }
+func NewIssueRoadGraphRepo(db *sqlx.DB) *IssueRoadGraphRepo { return &IssueRoadGraphRepo{db: db} }
 
-func (r *LifecycleRepo) GetLifecycle(ctx context.Context) (*domain.Lifecycle, error) {
-	return loadLifecycle(ctx, r.db)
+func (r *IssueRoadGraphRepo) GetIssueRoadGraph(ctx context.Context) (*domain.IssueRoadGraph, error) {
+	return loadIssueRoadGraph(ctx, r.db)
 }
 
 const createRuleSQL = "INSERT INTO TransitionRules (`from`, `to`, allowAuthor) VALUES (" +
@@ -31,14 +31,14 @@ const linkRoleSQL = "INSERT INTO TransitionRules_Roles (TransitionRulekey, Rolek
 	"?, (SELECT `key` FROM Roles WHERE id = ?)) AS new ON DUPLICATE KEY UPDATE Rolekey = new.Rolekey"
 
 // Save commits the edited rules and returns the resulting graph.
-func (r *LifecycleRepo) Save(ctx context.Context, lifecycle *domain.Lifecycle) (*domain.Lifecycle, error) {
+func (r *IssueRoadGraphRepo) Save(ctx context.Context, graph *domain.IssueRoadGraph) (*domain.IssueRoadGraph, error) {
 	tx, err := r.db.BeginTxx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	for _, change := range lifecycle.Changes() {
+	for _, change := range graph.Changes() {
 		rule := change.Rule
 		roles := change.Roles
 		if change.Create {
@@ -72,7 +72,7 @@ func (r *LifecycleRepo) Save(ctx context.Context, lifecycle *domain.Lifecycle) (
 		}
 	}
 
-	saved, err := loadLifecycle(ctx, tx)
+	saved, err := loadIssueRoadGraph(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
@@ -82,9 +82,9 @@ func (r *LifecycleRepo) Save(ctx context.Context, lifecycle *domain.Lifecycle) (
 	return saved, nil
 }
 
-// loadLifecycle reads the whole graph with three queries: statuses, transitions, and their roles.
+// loadIssueRoadGraph reads the whole graph with three queries: statuses, transitions, and their roles.
 // Roles are loaded with id and name only; the permissions of a role are not needed to check a transition.
-func loadLifecycle(ctx context.Context, q sqlx.QueryerContext) (*domain.Lifecycle, error) {
+func loadIssueRoadGraph(ctx context.Context, q sqlx.QueryerContext) (*domain.IssueRoadGraph, error) {
 	var statusRows []struct {
 		ID   string `db:"id"`
 		Name string `db:"name"`
@@ -135,5 +135,5 @@ func loadLifecycle(ctx context.Context, q sqlx.QueryerContext) (*domain.Lifecycl
 	for _, row := range ruleRows {
 		rules = append(rules, domain.RestoreTransitionRule(byID[row.FromID], byID[row.ToID], row.AllowAuthor, rolesByRule[row.Key]))
 	}
-	return domain.RestoreLifecycle(statuses, rules), nil
+	return domain.RestoreIssueRoadGraph(statuses, rules), nil
 }

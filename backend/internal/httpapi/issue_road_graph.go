@@ -9,8 +9,8 @@ import (
 	"github.com/maket12/issues-tracker/backend/internal/domain"
 )
 
-// LifecycleUseCases is the part of service.LifecycleService the handlers need.
-type LifecycleUseCases interface {
+// IssueRoadGraphUseCases is the part of service.IssueRoadGraphService the handlers need.
+type IssueRoadGraphUseCases interface {
 	ReplaceTransitionRulesByID(context.Context, string, string, []string, bool, *domain.User) (*domain.TransitionRule, error)
 	DefineStatus(ctx context.Context, statusName string, user *domain.User) (*domain.Status, error)
 	DefineTransition(ctx context.Context, fromID, toID string, user *domain.User) (*domain.TransitionRule, error)
@@ -56,7 +56,7 @@ func toTransitionDTO(rule *domain.TransitionRule) transitionDTO {
 //
 //	401 no authenticated user    403 no CONFIGURE_LIFECYCLE right    422 empty name
 //	409 the name is already taken    201 created, body = the new status
-func defineStatus(uc LifecycleUseCases) http.HandlerFunc {
+func defineStatus(uc IssueRoadGraphUseCases) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user := UserFrom(r.Context())
 		if user == nil {
@@ -81,7 +81,7 @@ func defineStatus(uc LifecycleUseCases) http.HandlerFunc {
 //	401 no authenticated user    403 no CONFIGURE_LIFECYCLE right
 //	422 unknown status, or from == to    409 the transition already exists
 //	201 created, body = the transition (nobody may use it until LC-3 grants a role or the author)
-func defineTransition(uc LifecycleUseCases) http.HandlerFunc {
+func defineTransition(uc IssueRoadGraphUseCases) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user := UserFrom(r.Context())
 		if user == nil {
@@ -107,7 +107,7 @@ func defineTransition(uc LifecycleUseCases) http.HandlerFunc {
 //	401 no authenticated user    403 no CONFIGURE_LIFECYCLE right
 //	404 the transition is not defined    422 unknown status or role
 //	200 stored, body = the transition
-func setTransitionRules(uc LifecycleUseCases) http.HandlerFunc {
+func setTransitionRules(uc IssueRoadGraphUseCases) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user := UserFrom(r.Context())
 		if user == nil {

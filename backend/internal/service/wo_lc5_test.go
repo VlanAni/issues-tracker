@@ -84,7 +84,7 @@ func TestCheckTransitionForAuthorAndRole(t *testing.T) {
 	rule.AddRole(&domain.Role{ID: "qa"})
 	rule.SetAllowAuthor(true)
 
-	graph := domain.RestoreLifecycle([]*domain.Status{open, done}, []*domain.TransitionRule{rule})
+	graph := domain.RestoreIssueRoadGraph([]*domain.Status{open, done}, []*domain.TransitionRule{rule})
 
 	alice := &domain.User{ID: "alice", Role: &domain.Role{ID: "member"}}
 	quinn := &domain.User{ID: "quinn", Role: &domain.Role{ID: "qa"}}

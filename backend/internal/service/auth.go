@@ -2,10 +2,13 @@ package service
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"unicode"
 
 	"golang.org/x/crypto/bcrypt"
@@ -33,20 +36,22 @@ func (h BcryptHasher) Hash(password string) (string, error) {
 	return string(hash), nil
 }
 
-// AuthService is the AuthService of the class diagram (only register so far; login/logout belong to MA-2).
+// AuthService manages accounts and active login tokens for this process.
 type AuthService struct {
-	users    UserRepository
-	roles    RoleRepository
-	sessions SessionRepository
-	hasher   PasswordHasher
+	users        UserRepository
+	roles        RoleRepository
+	hasher       PasswordHasher
+	mu           sync.RWMutex
+	userByToken  map[string]string
+	tokensByUser map[string]map[string]struct{}
 }
 
-func NewAuthService(users UserRepository, roles RoleRepository, hasher PasswordHasher, sessions ...SessionRepository) *AuthService {
-	var sess SessionRepository
-	if len(sessions) > 0 {
-		sess = sessions[0]
+func NewAuthService(users UserRepository, roles RoleRepository, hasher PasswordHasher) *AuthService {
+	return &AuthService{
+		users: users, roles: roles, hasher: hasher,
+		userByToken:  make(map[string]string),
+		tokensByUser: make(map[string]map[string]struct{}),
 	}
-	return &AuthService{users: users, roles: roles, sessions: sess, hasher: hasher}
 }
 
 // Register implements MA-1: register(name, email, password).
@@ -108,56 +113,74 @@ func (s *AuthService) Register(ctx context.Context, name, email, password string
 }
 
 // Login implements MA-2 (Log in): login(email, password).
-func (s *AuthService) Login(ctx context.Context, email, password string) (*domain.Session, error) {
+func (s *AuthService) Login(ctx context.Context, email, password string) (string, *domain.User, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	if email == "" || password == "" {
-		return nil, domain.ErrInvalidCredentials
+		return "", nil, domain.ErrInvalidCredentials
 	}
 
 	// UserRepository.findByEmail(email) -> user
 	user, err := s.users.FindByEmail(ctx, email)
 	if errors.Is(err, domain.ErrNotFound) {
-		return nil, domain.ErrInvalidCredentials
+		return "", nil, domain.ErrInvalidCredentials
 	}
 	if err != nil {
-		return nil, fmt.Errorf("find user by e-mail: %w", err)
+		return "", nil, fmt.Errorf("find user by e-mail: %w", err)
 	}
 
 	// user.checkPasswd(password) -> true
 	if !user.CheckPasswd(password) {
-		return nil, domain.ErrInvalidCredentials
+		return "", nil, domain.ErrInvalidCredentials
 	}
 
 	// user.getRole() -> role
 	role := user.GetRole()
 	// role.hasPermission(VIEW_ISSUE) -> true
 	if !role.HasPermission(domain.ViewIssue) {
-		return nil, domain.ErrForbidden
+		return "", nil, domain.ErrForbidden
 	}
 
-	// SessionRepository.saveSession(user) -> activeSession
-	activeSession, err := s.sessions.SaveSession(ctx, user)
-	if err != nil {
-		return nil, fmt.Errorf("save session: %w", err)
+	if user.ID == "" {
+		return "", nil, domain.ErrUnauthorized
 	}
-	return activeSession, nil
+	var secret [24]byte
+	if _, err := rand.Read(secret[:]); err != nil {
+		return "", nil, fmt.Errorf("generate token: %w", err)
+	}
+	token := hex.EncodeToString(secret[:])
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.userByToken[token] = user.ID
+	if s.tokensByUser[user.ID] == nil {
+		s.tokensByUser[user.ID] = make(map[string]struct{})
+	}
+	s.tokensByUser[user.ID][token] = struct{}{}
+	return token, user, nil
 }
 
-// Logout implements MA-2 (Log out): logout(user).
-func (s *AuthService) Logout(ctx context.Context, user *domain.User) (bool, error) {
-	if user == nil || strings.TrimSpace(user.GetID()) == "" {
+func (s *AuthService) Authenticate(ctx context.Context, token string) (*domain.User, error) {
+	s.mu.RLock()
+	userID, found := s.userByToken[token]
+	s.mu.RUnlock()
+	if !found {
+		return nil, domain.ErrNotFound
+	}
+	return s.users.FindByID(ctx, userID)
+}
+
+// Logout revokes all active tokens for this user.
+func (s *AuthService) Logout(_ context.Context, user *domain.User) (bool, error) {
+	if user == nil || strings.TrimSpace(user.ID) == "" {
 		return false, domain.ErrUnauthorized
 	}
-
-	// user.getId() -> userId
-	userID := user.GetID()
-
-	// SessionRepository.deleteByUserId(userId) -> sessionClosed
-	sessionClosed, err := s.sessions.DeleteByUserID(ctx, userID)
-	if err != nil {
-		return false, fmt.Errorf("delete session: %w", err)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tokens := s.tokensByUser[user.ID]
+	for token := range tokens {
+		delete(s.userByToken, token)
 	}
-	return sessionClosed, nil
+	delete(s.tokensByUser, user.ID)
+	return len(tokens) > 0, nil
 }
 
 // strongPassword: 8-72 bytes (bcrypt ignores everything after 72), at least one letter and one digit.

@@ -44,18 +44,18 @@ type RouterOption func(*routerConfig)
 
 type routerConfig struct {
 	catalog      Catalog
-	graph        GraphReader
+	graphReader  IssueRoadGraphReader
 	sprintReader SprintReader
 	auth         AuthUseCases
 	roles        RoleUseCases
-	lifecycle    LifecycleUseCases
+	graph        IssueRoadGraphUseCases
 	sprints      SprintUseCases
 	board        BoardUseCases
 }
 
-// WithLifecycle adds the endpoints that configure the status graph (LC-1 .. LC-3).
-func WithLifecycle(uc LifecycleUseCases) RouterOption {
-	return func(c *routerConfig) { c.lifecycle = uc }
+// WithIssueRoadGraph adds the endpoints that configure the status graph (LC-1 .. LC-3).
+func WithIssueRoadGraph(uc IssueRoadGraphUseCases) RouterOption {
+	return func(c *routerConfig) { c.graph = uc }
 }
 
 func WithAuth(uc AuthUseCases) RouterOption      { return func(c *routerConfig) { c.auth = uc } }
@@ -100,10 +100,10 @@ func NewRouter(issues IssueUseCases, authenticate func(http.Handler) http.Handle
 			r.Delete("/issues/{id}", deleteIssue(issues))            // IM-5
 			r.Post("/issues/{id}/status", changeIssueStatus(issues)) // LC-4
 
-			if cfg.lifecycle != nil {
-				r.Post("/statuses", defineStatus(cfg.lifecycle))                         // LC-1
-				r.Post("/transitions", defineTransition(cfg.lifecycle))                  // LC-2
-				r.Put("/transitions/{fromId}/{toId}", setTransitionRules(cfg.lifecycle)) // LC-3
+			if cfg.graph != nil {
+				r.Post("/statuses", defineStatus(cfg.graph))                         // LC-1
+				r.Post("/transitions", defineTransition(cfg.graph))                  // LC-2
+				r.Put("/transitions/{fromId}/{toId}", setTransitionRules(cfg.graph)) // LC-3
 			}
 
 			if cfg.sprints != nil {

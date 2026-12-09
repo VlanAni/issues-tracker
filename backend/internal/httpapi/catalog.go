@@ -15,15 +15,15 @@ type Catalog interface {
 	Roles(context.Context) ([]domain.Reference, error)
 	Sprints(context.Context) ([]domain.Reference, error)
 }
-type GraphReader interface {
-	GetLifecycle(context.Context) (*domain.Lifecycle, error)
+type IssueRoadGraphReader interface {
+	GetIssueRoadGraph(context.Context) (*domain.IssueRoadGraph, error)
 }
 type SprintReader interface {
 	FindByID(context.Context, string) (*domain.Sprint, error)
 }
 
-func WithCatalog(catalog Catalog, graph GraphReader, sprints SprintReader) RouterOption {
-	return func(c *routerConfig) { c.catalog, c.graph, c.sprintReader = catalog, graph, sprints }
+func WithCatalog(catalog Catalog, graph IssueRoadGraphReader, sprints SprintReader) RouterOption {
+	return func(c *routerConfig) { c.catalog, c.graphReader, c.sprintReader = catalog, graph, sprints }
 }
 
 func catalogRoutes(r chi.Router, c routerConfig) {
@@ -42,7 +42,7 @@ func catalogRoutes(r chi.Router, c routerConfig) {
 		writeJSON(w, http.StatusOK, toSprintDTO(sprint, user))
 	})
 	r.Get("/lifecycle", func(w http.ResponseWriter, r *http.Request) {
-		graph, err := c.graph.GetLifecycle(r.Context())
+		graph, err := c.graphReader.GetIssueRoadGraph(r.Context())
 		if err != nil {
 			writeError(w, err)
 			return

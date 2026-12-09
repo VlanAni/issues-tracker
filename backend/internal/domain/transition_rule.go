@@ -30,7 +30,7 @@ func NewTransitionRule(from, to *Status) (*TransitionRule, error) {
 	return &TransitionRule{From: from, To: to}, nil
 }
 
-// RestoreTransitionRule rebuilds a stored rule; LifecycleRepository implementations use it.
+// RestoreTransitionRule rebuilds a stored rule; IssueRoadGraphRepository implementations use it.
 func RestoreTransitionRule(from, to *Status, allowAuthor bool, roles []*Role) *TransitionRule {
 	r := &TransitionRule{From: from, To: to, allowAuthor: allowAuthor}
 	for _, role := range roles {

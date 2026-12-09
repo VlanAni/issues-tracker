@@ -20,9 +20,9 @@ import (
 // ================================================================ mocks
 
 var (
-	_ service.IssueRepository     = (*lcIssueRepo)(nil)
-	_ service.StatusRepository    = (*lcStatusRepo)(nil)
-	_ service.LifecycleRepository = (*lcLifecycleRepo)(nil)
+	_ service.IssueRepository          = (*lcIssueRepo)(nil)
+	_ service.StatusRepository         = (*lcStatusRepo)(nil)
+	_ service.IssueRoadGraphRepository = (*lcIssueRoadGraphRepo)(nil)
 )
 
 // lcIssueRepo behaves like the real repository where it matters here: FindByID returns a copy, and Save
@@ -153,24 +153,24 @@ func (m *lcStatusRepo) Save(_ context.Context, s *domain.Status) (*domain.Status
 	return s, nil
 }
 
-type lcLifecycleRepo struct {
-	log       *callLog
-	lifecycle *domain.Lifecycle
-	getErr    error
-	saveErr   error
-	saved     *domain.Lifecycle
+type lcIssueRoadGraphRepo struct {
+	log     *callLog
+	graph   *domain.IssueRoadGraph
+	getErr  error
+	saveErr error
+	saved   *domain.IssueRoadGraph
 }
 
-func (m *lcLifecycleRepo) GetLifecycle(context.Context) (*domain.Lifecycle, error) {
-	m.log.add("LifecycleRepository.GetLifecycle")
+func (m *lcIssueRoadGraphRepo) GetIssueRoadGraph(context.Context) (*domain.IssueRoadGraph, error) {
+	m.log.add("IssueRoadGraphRepository.GetIssueRoadGraph")
 	if m.getErr != nil {
 		return nil, m.getErr
 	}
-	return m.lifecycle, nil
+	return m.graph, nil
 }
 
-func (m *lcLifecycleRepo) Save(_ context.Context, l *domain.Lifecycle) (*domain.Lifecycle, error) {
-	m.log.add("LifecycleRepository.Save")
+func (m *lcIssueRoadGraphRepo) Save(_ context.Context, l *domain.IssueRoadGraph) (*domain.IssueRoadGraph, error) {
+	m.log.add("IssueRoadGraphRepository.Save")
 	if m.saveErr != nil {
 		return nil, m.saveErr
 	}
@@ -274,10 +274,10 @@ func TestEditIssue_ASaveBetweenLoadAndSaveIsDetected(t *testing.T) {
 // ================================================================ LC-4 changeIssueStatus (with LC-5)
 
 type statusFixture struct {
-	log        *callLog
-	issues     *lcIssueRepo
-	lifecycles *lcLifecycleRepo
-	svc        *service.IssueService
+	log    *callLog
+	issues *lcIssueRepo
+	graphs *lcIssueRoadGraphRepo
+	svc    *service.IssueService
 }
 
 var (
@@ -296,7 +296,7 @@ func newStatusFixture() *statusFixture {
 	toReview, _ := domain.NewTransitionRule(open, review)
 	toReview.SetAllowAuthor(true)
 	locked, _ := domain.NewTransitionRule(review, done)
-	lifecycle := domain.RestoreLifecycle([]*domain.Status{open, review, done}, []*domain.TransitionRule{toDone, toReview, locked})
+	graph := domain.RestoreIssueRoadGraph([]*domain.Status{open, review, done}, []*domain.TransitionRule{toDone, toReview, locked})
 
 	issue := &domain.Issue{
 		ID: "ISS-1", Name: "Original", Type: &domain.IssueType{ID: "bug"}, Author: &domain.User{ID: "alice"},
@@ -306,8 +306,8 @@ func newStatusFixture() *statusFixture {
 	issues.statuses = map[string]*domain.Status{
 		"open": open, "review": review, "done": done, "archived": {ID: "archived", Name: "Archived"}, // archived: no transitions at all
 	}
-	lifecycles := &lcLifecycleRepo{log: log, lifecycle: lifecycle}
-	return &statusFixture{log: log, issues: issues, lifecycles: lifecycles, svc: service.NewIssueService(issues, nil, lifecycles)}
+	graphs := &lcIssueRoadGraphRepo{log: log, graph: graph}
+	return &statusFixture{log: log, issues: issues, graphs: graphs, svc: service.NewIssueService(issues, nil, graphs)}
 }
 
 func TestChangeIssueStatus_FollowsTheSequenceDiagram(t *testing.T) {
@@ -321,7 +321,7 @@ func TestChangeIssueStatus_FollowsTheSequenceDiagram(t *testing.T) {
 	assert.Equal(t, []string{
 		"IssueRepository.FindByID(ISS-1)",
 		"IssueRepository.FindStatusByID(done)",
-		"LifecycleRepository.GetLifecycle",
+		"IssueRoadGraphRepository.GetIssueRoadGraph",
 		"IssueRepository.Save(ISS-1)",
 	}, f.log.entries)
 	assert.Equal(t, "done", f.issues.stored["ISS-1"].Status.ID)
@@ -335,7 +335,7 @@ func TestChangeIssueStatus_TheAuthorMayUseAnAuthorTransition(t *testing.T) {
 }
 
 func TestChangeIssueStatus_Rejections(t *testing.T) {
-	getLifecycle := []string{"IssueRepository.FindByID(ISS-1)", "IssueRepository.FindStatusByID(%s)", "LifecycleRepository.GetLifecycle"}
+	getIssueRoadGraph := []string{"IssueRepository.FindByID(ISS-1)", "IssueRepository.FindStatusByID(%s)", "IssueRoadGraphRepository.GetIssueRoadGraph"}
 	tests := []struct {
 		name    string
 		user    *domain.User
@@ -363,7 +363,7 @@ func TestChangeIssueStatus_Rejections(t *testing.T) {
 			assert.ErrorIs(t, err, tc.err)
 			assert.Nil(t, updated)
 			assert.Zero(t, f.issues.saves, "a rejected change is never saved")
-			wantLog := []string{getLifecycle[0], strings.Replace(getLifecycle[1], "%s", tc.target, 1), getLifecycle[2]}
+			wantLog := []string{getIssueRoadGraph[0], strings.Replace(getIssueRoadGraph[1], "%s", tc.target, 1), getIssueRoadGraph[2]}
 			if tc.user == stranger {
 				wantLog = wantLog[:1]
 			}
@@ -389,7 +389,7 @@ func TestChangeIssueStatus_InputProblems(t *testing.T) {
 		f := newStatusFixture()
 		_, err := f.svc.ChangeIssueStatus(ctx, "ISS-1", "limbo", tester)
 		assert.Contains(t, fieldsOf(t, err), "statusId")
-		assert.NotContains(t, f.log.entries, "LifecycleRepository.GetLifecycle", "no lifecycle is read for an unknown status")
+		assert.NotContains(t, f.log.entries, "IssueRoadGraphRepository.GetIssueRoadGraph", "no graph is read for an unknown status")
 	})
 	t.Run("blank target status", func(t *testing.T) {
 		f := newStatusFixture()
@@ -409,10 +409,10 @@ func TestChangeIssueStatus_ConcurrentChangeIsDetectedOnSave(t *testing.T) {
 	assert.Equal(t, "open", f.issues.stored["ISS-1"].Status.ID, "the issue keeps its status")
 }
 
-func TestChangeIssueStatus_LifecycleFailureStopsTheFlow(t *testing.T) {
+func TestChangeIssueStatus_IssueRoadGraphFailureStopsTheFlow(t *testing.T) {
 	boom := errors.New("db down")
 	f := newStatusFixture()
-	f.lifecycles.getErr = boom
+	f.graphs.getErr = boom
 
 	_, err := f.svc.ChangeIssueStatus(ctx, "ISS-1", "done", tester)
 
@@ -423,28 +423,28 @@ func TestChangeIssueStatus_LifecycleFailureStopsTheFlow(t *testing.T) {
 // ================================================================ LC-1 .. LC-3
 
 type lcFixture struct {
-	log        *callLog
-	statuses   *lcStatusRepo
-	lifecycles *lcLifecycleRepo
-	roles      *ma23RoleRepo
-	svc        *service.LifecycleService
+	log      *callLog
+	statuses *lcStatusRepo
+	graphs   *lcIssueRoadGraphRepo
+	roles    *ma23RoleRepo
+	svc      *service.IssueRoadGraphService
 }
 
-func admin() *domain.User { return userWith("dana", domain.ConfigureLifecycle) }
+func admin() *domain.User { return userWith("dana", domain.ConfigureIssueRoadGraph) }
 
 func newLCFixture() *lcFixture {
 	log := &callLog{}
 	open, review, done := &domain.Status{ID: "open", Name: "Open"}, &domain.Status{ID: "review", Name: "Review"}, &domain.Status{ID: "done", Name: "Done"}
 	toDone, _ := domain.NewTransitionRule(open, done)
 	statuses := &lcStatusRepo{log: log, byID: map[string]*domain.Status{"open": open, "review": review, "done": done}}
-	lifecycles := &lcLifecycleRepo{log: log, lifecycle: domain.RestoreLifecycle(
+	graphs := &lcIssueRoadGraphRepo{log: log, graph: domain.RestoreIssueRoadGraph(
 		[]*domain.Status{open, review, done}, []*domain.TransitionRule{toDone})}
 	roles := &ma23RoleRepo{log: log, byID: map[string]*domain.Role{"qa": {ID: "qa", Name: "QA"}, "dev": {ID: "dev", Name: "Dev"}}}
-	return &lcFixture{log: log, statuses: statuses, lifecycles: lifecycles, roles: roles,
-		svc: service.NewLifecycleService(lifecycles, statuses, roles)}
+	return &lcFixture{log: log, statuses: statuses, graphs: graphs, roles: roles,
+		svc: service.NewIssueRoadGraphService(graphs, statuses, roles)}
 }
 
-func TestLifecycleRights(t *testing.T) {
+func TestIssueRoadGraphRights(t *testing.T) {
 	// every LC operation needs CONFIGURE_LIFECYCLE, checked before anything is read
 	operations := map[string]func(f *lcFixture, u *domain.User) error{
 		"LC-1": func(f *lcFixture, u *domain.User) error { _, err := f.svc.DefineStatus(ctx, "New", u); return err },
@@ -476,14 +476,14 @@ func TestDefineStatus_FollowsTheSequenceDiagram(t *testing.T) {
 	assert.Equal(t, "STS-1", saved.ID)
 	assert.Equal(t, "In Review", saved.Name)
 	assert.Equal(t, []string{
-		"LifecycleRepository.GetLifecycle",
+		"IssueRoadGraphRepository.GetIssueRoadGraph",
 		"StatusRepository.Save(In Review)",
-		"LifecycleRepository.Save",
+		"IssueRoadGraphRepository.Save",
 	}, f.log.entries)
 
-	statuses := f.lifecycles.saved.GetStatuses()
+	statuses := f.graphs.saved.GetStatuses()
 	require.Len(t, statuses, 4)
-	assert.Same(t, saved, statuses[3], "the lifecycle holds the status that was stored, with its id")
+	assert.Same(t, saved, statuses[3], "the graph holds the status that was stored, with its id")
 }
 
 func TestDefineStatus_RejectsEmptyAndDuplicateNames(t *testing.T) {
@@ -500,54 +500,54 @@ func TestDefineStatus_RejectsEmptyAndDuplicateNames(t *testing.T) {
 			f := newLCFixture()
 			_, err := f.svc.DefineStatus(ctx, c.input, admin())
 			c.check(t, err)
-			assert.Equal(t, []string{"LifecycleRepository.GetLifecycle"}, f.log.entries, "nothing is saved")
+			assert.Equal(t, []string{"IssueRoadGraphRepository.GetIssueRoadGraph"}, f.log.entries, "nothing is saved")
 		})
 	}
 }
 
-func TestDefineStatus_NameTakenAfterTheLifecycleWasRead(t *testing.T) {
+func TestDefineStatus_NameTakenAfterTheIssueRoadGraphWasRead(t *testing.T) {
 	f := newLCFixture()
 	f.statuses.saveErr = domain.ErrStatusExists // the unique index fires: a concurrent request won
 
 	_, err := f.svc.DefineStatus(ctx, "Fresh", admin())
 
 	assert.ErrorIs(t, err, domain.ErrStatusExists)
-	assert.NotContains(t, f.log.entries, "LifecycleRepository.Save")
+	assert.NotContains(t, f.log.entries, "IssueRoadGraphRepository.Save")
 }
 
-func TestLifecycleOperations_InfrastructureFailuresStopTheFlow(t *testing.T) {
+func TestIssueRoadGraphOperations_InfrastructureFailuresStopTheFlow(t *testing.T) {
 	boom := errors.New("db down")
-	get, saveStatus, saveLifecycle := "LifecycleRepository.GetLifecycle", "StatusRepository.Save(Fresh)", "LifecycleRepository.Save"
+	get, saveStatus, saveIssueRoadGraph := "IssueRoadGraphRepository.GetIssueRoadGraph", "StatusRepository.Save(Fresh)", "IssueRoadGraphRepository.Save"
 	tests := []struct {
 		name    string
 		setup   func(f *lcFixture)
 		run     func(f *lcFixture) error
 		wantLog []string
 	}{
-		{"LC-1 lifecycle cannot be read", func(f *lcFixture) { f.lifecycles.getErr = boom },
+		{"LC-1 graph cannot be read", func(f *lcFixture) { f.graphs.getErr = boom },
 			func(f *lcFixture) error { _, err := f.svc.DefineStatus(ctx, "Fresh", admin()); return err }, []string{get}},
 		{"LC-1 status cannot be saved", func(f *lcFixture) { f.statuses.saveErr = boom },
 			func(f *lcFixture) error { _, err := f.svc.DefineStatus(ctx, "Fresh", admin()); return err }, []string{get, saveStatus}},
-		{"LC-1 lifecycle cannot be saved", func(f *lcFixture) { f.lifecycles.saveErr = boom },
-			func(f *lcFixture) error { _, err := f.svc.DefineStatus(ctx, "Fresh", admin()); return err }, []string{get, saveStatus, saveLifecycle}},
+		{"LC-1 graph cannot be saved", func(f *lcFixture) { f.graphs.saveErr = boom },
+			func(f *lcFixture) error { _, err := f.svc.DefineStatus(ctx, "Fresh", admin()); return err }, []string{get, saveStatus, saveIssueRoadGraph}},
 		{"LC-2 status lookup fails", func(f *lcFixture) { f.statuses.findErr = boom },
 			func(f *lcFixture) error { _, err := f.svc.DefineTransition(ctx, "open", "review", admin()); return err },
 			[]string{"StatusRepository.FindByID(open)"}},
-		{"LC-2 lifecycle cannot be saved", func(f *lcFixture) { f.lifecycles.saveErr = boom },
+		{"LC-2 graph cannot be saved", func(f *lcFixture) { f.graphs.saveErr = boom },
 			func(f *lcFixture) error { _, err := f.svc.DefineTransition(ctx, "open", "review", admin()); return err },
-			[]string{"StatusRepository.FindByID(open)", "StatusRepository.FindByID(review)", get, saveLifecycle}},
+			[]string{"StatusRepository.FindByID(open)", "StatusRepository.FindByID(review)", get, saveIssueRoadGraph}},
 		{"LC-3 role lookup fails", func(f *lcFixture) { f.roles.findErr = boom },
 			func(f *lcFixture) error {
 				_, err := f.svc.SetTransitionRulesByID(ctx, "open", "done", "qa", false, admin())
 				return err
 			},
 			[]string{"StatusRepository.FindByID(open)", "StatusRepository.FindByID(done)", get, "RoleRepository.FindByID(qa)"}},
-		{"LC-3 lifecycle cannot be saved", func(f *lcFixture) { f.lifecycles.saveErr = boom },
+		{"LC-3 graph cannot be saved", func(f *lcFixture) { f.graphs.saveErr = boom },
 			func(f *lcFixture) error {
 				_, err := f.svc.SetTransitionRulesByID(ctx, "open", "done", "qa", false, admin())
 				return err
 			},
-			[]string{"StatusRepository.FindByID(open)", "StatusRepository.FindByID(done)", get, "RoleRepository.FindByID(qa)", saveLifecycle}},
+			[]string{"StatusRepository.FindByID(open)", "StatusRepository.FindByID(done)", get, "RoleRepository.FindByID(qa)", saveIssueRoadGraph}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -569,31 +569,31 @@ func TestDefineTransition_FollowsTheSequenceDiagram(t *testing.T) {
 	assert.Equal(t, []string{
 		"StatusRepository.FindByID(open)",
 		"StatusRepository.FindByID(review)",
-		"LifecycleRepository.GetLifecycle",
-		"LifecycleRepository.Save",
+		"IssueRoadGraphRepository.GetIssueRoadGraph",
+		"IssueRoadGraphRepository.Save",
 	}, f.log.entries)
 	assert.True(t, rule.Matches(f.statuses.byID["open"], f.statuses.byID["review"]))
 	assert.False(t, rule.AllowsAuthor(), "a new transition is usable by nobody until LC-3")
 	assert.Empty(t, rule.GetAllowedRoles())
-	assert.NotNil(t, f.lifecycles.saved.FindRule(f.statuses.byID["open"], f.statuses.byID["review"]))
+	assert.NotNil(t, f.graphs.saved.FindRule(f.statuses.byID["open"], f.statuses.byID["review"]))
 }
 
 func TestDefineTransition_RejectsInvalidLinks(t *testing.T) {
 	tests := []struct {
-		name          string
-		from, to      string
-		wantErr       error
-		wantFields    []string
-		wantLog       []string
-		lifecycleRead bool
+		name               string
+		from, to           string
+		wantErr            error
+		wantFields         []string
+		wantLog            []string
+		issueRoadGraphRead bool
 	}{
 		{"unknown source and target are both reported", "x", "y", nil, []string{"fromId", "toId"},
 			[]string{"StatusRepository.FindByID(x)", "StatusRepository.FindByID(y)"}, false},
 		{"missing ids", "", "  ", nil, []string{"fromId", "toId"}, nil, false},
 		{"a status cannot lead to itself", "open", "open", nil, []string{"toId"},
-			[]string{"StatusRepository.FindByID(open)", "StatusRepository.FindByID(open)", "LifecycleRepository.GetLifecycle"}, true},
+			[]string{"StatusRepository.FindByID(open)", "StatusRepository.FindByID(open)", "IssueRoadGraphRepository.GetIssueRoadGraph"}, true},
 		{"duplicate link", "open", "done", domain.ErrTransitionExists, nil,
-			[]string{"StatusRepository.FindByID(open)", "StatusRepository.FindByID(done)", "LifecycleRepository.GetLifecycle"}, true},
+			[]string{"StatusRepository.FindByID(open)", "StatusRepository.FindByID(done)", "IssueRoadGraphRepository.GetIssueRoadGraph"}, true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -607,7 +607,7 @@ func TestDefineTransition_RejectsInvalidLinks(t *testing.T) {
 				assert.Contains(t, fieldsOf(t, err), field)
 			}
 			assert.Equal(t, tc.wantLog, f.log.entries)
-			assert.Nil(t, f.lifecycles.saved, "an invalid link is never saved")
+			assert.Nil(t, f.graphs.saved, "an invalid link is never saved")
 		})
 	}
 }
@@ -620,14 +620,14 @@ func TestSetTransitionRules_FollowsTheSequenceDiagram(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{
-		"LifecycleRepository.GetLifecycle",
+		"IssueRoadGraphRepository.GetIssueRoadGraph",
 		"RoleRepository.FindByID(qa)",
-		"LifecycleRepository.Save",
+		"IssueRoadGraphRepository.Save",
 	}, f.log.entries)
 	require.Len(t, rule.GetAllowedRoles(), 1)
 	assert.Equal(t, "qa", rule.GetAllowedRoles()[0].ID)
 	assert.True(t, rule.AllowsAuthor())
-	assert.Same(t, rule, f.lifecycles.saved.FindRule(open, done), "the returned rule is the stored one")
+	assert.Same(t, rule, f.graphs.saved.FindRule(open, done), "the returned rule is the stored one")
 }
 
 func TestSetTransitionRules_RolesAccumulateAndAllowAuthorFollowsTheLastCall(t *testing.T) {
@@ -654,20 +654,20 @@ func TestSetTransitionRules_Rejections(t *testing.T) {
 		f := newLCFixture()
 		_, err := f.svc.SetTransitionRules(ctx, f.statuses.byID["done"], f.statuses.byID["open"], "qa", false, admin())
 		assert.ErrorIs(t, err, domain.ErrNotFound)
-		assert.Equal(t, []string{"LifecycleRepository.GetLifecycle"}, f.log.entries, "no role is looked up")
+		assert.Equal(t, []string{"IssueRoadGraphRepository.GetIssueRoadGraph"}, f.log.entries, "no role is looked up")
 	})
 	t.Run("role missing", func(t *testing.T) {
 		f := newLCFixture()
 		_, err := f.svc.SetTransitionRules(ctx, f.statuses.byID["open"], f.statuses.byID["done"], "  ", false, admin())
 		assert.Contains(t, fieldsOf(t, err), "roleId")
-		assert.Nil(t, f.lifecycles.saved)
+		assert.Nil(t, f.graphs.saved)
 	})
 	t.Run("unknown role: the rule is not saved", func(t *testing.T) {
 		f := newLCFixture()
 		_, err := f.svc.SetTransitionRules(ctx, f.statuses.byID["open"], f.statuses.byID["done"], "ghost", false, admin())
 		assert.Contains(t, fieldsOf(t, err), "roleId")
-		assert.Nil(t, f.lifecycles.saved)
-		assert.Empty(t, f.lifecycles.lifecycle.FindRule(f.statuses.byID["open"], f.statuses.byID["done"]).GetAllowedRoles())
+		assert.Nil(t, f.graphs.saved)
+		assert.Empty(t, f.graphs.graph.FindRule(f.statuses.byID["open"], f.statuses.byID["done"]).GetAllowedRoles())
 	})
 }
 
@@ -678,16 +678,16 @@ func TestSetTransitionRulesByID_ResolvesTheStatusesFirst(t *testing.T) {
 	assert.Equal(t, []string{
 		"StatusRepository.FindByID(open)",
 		"StatusRepository.FindByID(done)",
-		"LifecycleRepository.GetLifecycle",
+		"IssueRoadGraphRepository.GetIssueRoadGraph",
 		"RoleRepository.FindByID(qa)",
-		"LifecycleRepository.Save",
+		"IssueRoadGraphRepository.Save",
 	}, f.log.entries)
 	assert.Equal(t, "qa", rule.GetAllowedRoles()[0].ID)
 
 	f = newLCFixture()
 	_, err = f.svc.SetTransitionRulesByID(ctx, "nope", "done", "qa", false, admin())
 	assert.Contains(t, fieldsOf(t, err), "fromId")
-	assert.Nil(t, f.lifecycles.saved)
+	assert.Nil(t, f.graphs.saved)
 }
 
 func (r *lcIssueRepo) SaveStatus(ctx context.Context, issue *domain.Issue, _ string) (*domain.Issue, error) {

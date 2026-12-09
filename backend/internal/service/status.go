@@ -12,7 +12,7 @@ type StatusRepository interface {
 	FindByID(ctx context.Context, id string) (*domain.Status, error)
 
 	// Save stores a status. For a new status (empty id) it assigns the id to the given object, so the
-	// status that is already part of the lifecycle becomes the stored one, and returns it as stored.
+	// status that is already part of the graph becomes the stored one, and returns it as stored.
 	// It returns domain.ErrStatusExists when the name is already taken.
 	Save(ctx context.Context, status *domain.Status) (*domain.Status, error)
 }
