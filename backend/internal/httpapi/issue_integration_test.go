@@ -107,7 +107,7 @@ func newEnv(t *testing.T) *env {
 	repo := repository.NewIssueRepo(appDB)
 	sprintRepo := repository.NewSprintRepo(appDB)
 	issueRoadGraphRepo := repository.NewIssueRoadGraphRepo(appDB)
-	issueRoadGraphSvc := service.NewIssueRoadGraphService(issueRoadGraphRepo, repository.NewStatusRepo(appDB), repository.NewRoleRepo(appDB))
+	issueRoadGraphSvc := service.NewIssueRoadGraphService(issueRoadGraphRepo, repository.NewRoleRepo(appDB))
 	srv := httptest.NewServer(httpapi.NewRouter(
 		service.NewIssueService(repo, sprintRepo, issueRoadGraphRepo),
 		testAuth(repository.NewUserRepo(admin)),

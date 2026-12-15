@@ -40,9 +40,6 @@ func (m *woIssueRepo) FindUserByID(context.Context, string) (*domain.User, error
 func (m *woIssueRepo) FindInitialStatus(context.Context) (*domain.Status, error) {
 	return nil, domain.ErrNotFound
 }
-func (m *woIssueRepo) FindStatusByID(context.Context, string) (*domain.Status, error) {
-	return nil, domain.ErrNotFound
-}
 func (m *woIssueRepo) Save(_ context.Context, i *domain.Issue) (*domain.Issue, error) {
 	return i, nil
 }

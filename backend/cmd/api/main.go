@@ -40,7 +40,7 @@ func main() {
 		httpapi.AuthenticateRequests(auth),
 		httpapi.WithAuth(auth),
 		httpapi.WithRoles(service.NewRoleService(roles, users)),
-		httpapi.WithIssueRoadGraph(service.NewIssueRoadGraphService(graph, repository.NewStatusRepo(db), roles)),
+		httpapi.WithIssueRoadGraph(service.NewIssueRoadGraphService(graph, roles)),
 		httpapi.WithSprints(service.NewSprintService(sprints, issues)),
 		httpapi.WithBoard(service.NewBoardService(issues)),
 		httpapi.WithCatalog(repository.NewCatalogRepo(db), graph, sprints))

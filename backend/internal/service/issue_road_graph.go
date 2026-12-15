@@ -9,26 +9,29 @@ import (
 	"github.com/maket12/issues-tracker/backend/internal/domain"
 )
 
-// IssueRoadGraphRepository stores the status graph. There is only one graph: it holds every status and
-// every transition.
+// IssueRoadGraphRepository stores the project's single graph of statuses and transitions.
 type IssueRoadGraphRepository interface {
 	GetIssueRoadGraph(ctx context.Context) (*domain.IssueRoadGraph, error)
+	FindStatusByID(ctx context.Context, id string) (*domain.Status, error)
 
-	// Save stores the transitions of the graph with their roles and allowAuthor flags and returns the
-	// graph as stored. Statuses are stored by StatusRepository and must already exist. Only changes made to this snapshot are written.
+	// SaveStatus inserts or renames a status and returns the stored value.
+	// It sets the supplied status's ID after a successful insert.
+	SaveStatus(ctx context.Context, status *domain.Status) (*domain.Status, error)
+
+	// Save writes the pending transition changes and returns the stored graph.
+	// The endpoints of a transition must already exist.
 	Save(ctx context.Context, graph *domain.IssueRoadGraph) (*domain.IssueRoadGraph, error)
 }
 
 // IssueRoadGraphService implements LC-1 (define statuses), LC-2 (define allowed transitions) and
 // LC-3 (set transition rules). Changing an issue's status (LC-4, LC-5) is IssueService.ChangeIssueStatus.
 type IssueRoadGraphService struct {
-	graphs   IssueRoadGraphRepository
-	statuses StatusRepository
-	roles    RoleRepository
+	graphs IssueRoadGraphRepository
+	roles  RoleRepository
 }
 
-func NewIssueRoadGraphService(graphs IssueRoadGraphRepository, statuses StatusRepository, roles RoleRepository) *IssueRoadGraphService {
-	return &IssueRoadGraphService{graphs: graphs, statuses: statuses, roles: roles}
+func NewIssueRoadGraphService(graphs IssueRoadGraphRepository, roles RoleRepository) *IssueRoadGraphService {
+	return &IssueRoadGraphService{graphs: graphs, roles: roles}
 }
 
 // DefineStatus implements LC-1: defineStatus(statusName, user).
@@ -37,36 +40,13 @@ func (s *IssueRoadGraphService) DefineStatus(ctx context.Context, statusName str
 		return nil, err
 	}
 
-	// IssueRoadGraphRepository.getIssueRoadGraph() -> graph
-	graph, err := s.graphs.GetIssueRoadGraph(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("get graph: %w", err)
-	}
-
-	// new Status(statusName), newStatus.getName() -> statusName
-	newStatus, err := domain.NewStatus(statusName)
+	status, err := domain.NewStatus(statusName)
 	if err != nil {
 		return nil, err
 	}
-	name := newStatus.GetName()
-
-	// graph.addStatus(newStatus): rejects a duplicated name
-	if err := graph.AddStatus(newStatus); err != nil {
-		return nil, err
-	}
-
-	// StatusRepository.save(newStatus) -> savedStatus
-	savedStatus, err := s.statuses.Save(ctx, newStatus)
-	if errors.Is(err, domain.ErrStatusExists) { // taken by someone else after the graph was read
-		return nil, err
-	}
+	savedStatus, err := s.graphs.SaveStatus(ctx, status)
 	if err != nil {
-		return nil, fmt.Errorf("save status %q: %w", name, err)
-	}
-
-	// IssueRoadGraphRepository.save(graph) -> updatedIssueRoadGraph
-	if _, err := s.graphs.Save(ctx, graph); err != nil {
-		return nil, fmt.Errorf("save graph: %w", err)
+		return nil, fmt.Errorf("save status %q: %w", status.Name, err)
 	}
 	return savedStatus, nil
 }
@@ -77,7 +57,6 @@ func (s *IssueRoadGraphService) DefineTransition(ctx context.Context, fromID, to
 		return nil, err
 	}
 
-	// StatusRepository.findById(fromId) -> fromStatus, findById(toId) -> toStatus
 	problems := map[string]string{}
 	fromStatus, err := s.findStatus(ctx, problems, "fromId", fromID)
 	if err != nil {
@@ -206,7 +185,7 @@ func (s *IssueRoadGraphService) findStatus(ctx context.Context, problems map[str
 		problems[field] = "is required"
 		return nil, nil
 	}
-	status, err := s.statuses.FindByID(ctx, id)
+	status, err := s.graphs.FindStatusByID(ctx, id)
 	if errors.Is(err, domain.ErrNotFound) {
 		problems[field] = fmt.Sprintf("unknown status %q", id)
 		return nil, nil
