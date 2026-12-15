@@ -12,19 +12,15 @@ import (
 	"github.com/maket12/issues-tracker/backend/internal/domain"
 )
 
-// StatusRepo implements service.StatusRepository.
-type StatusRepo struct{ db *sqlx.DB }
-
-func NewStatusRepo(db *sqlx.DB) *StatusRepo { return &StatusRepo{db: db} }
-
-func (r *StatusRepo) FindByID(ctx context.Context, id string) (*domain.Status, error) {
+// FindStatusByID retrieves a single vertex without loading the graph.
+func (r *IssueRoadGraphRepo) FindStatusByID(ctx context.Context, id string) (*domain.Status, error) {
 	return findStatus(ctx, r.db, id)
 }
 
-// Save inserts a status that has no id yet (its id becomes STS-<n> and is also set on the given object)
+// SaveStatus inserts a status that has no id yet (its id becomes STS-<n> and is also set on the given object)
 // and renames one that has. A name that is already taken gives domain.ErrStatusExists; the database
 // compares names case- and accent-insensitively.
-func (r *StatusRepo) Save(ctx context.Context, status *domain.Status) (*domain.Status, error) {
+func (r *IssueRoadGraphRepo) SaveStatus(ctx context.Context, status *domain.Status) (*domain.Status, error) {
 	tx, err := r.db.BeginTxx(ctx, nil)
 	if err != nil {
 		return nil, err

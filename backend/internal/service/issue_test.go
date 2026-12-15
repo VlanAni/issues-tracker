@@ -31,6 +31,14 @@ func (noIssueRoadGraph) Save(_ context.Context, l *domain.IssueRoadGraph) (*doma
 	return l, nil
 }
 
+func (noIssueRoadGraph) FindStatusByID(context.Context, string) (*domain.Status, error) {
+	return nil, domain.ErrNotFound
+}
+
+func (noIssueRoadGraph) SaveStatus(_ context.Context, status *domain.Status) (*domain.Status, error) {
+	return status, nil
+}
+
 func (noSprints) FindByID(context.Context, string) (*domain.Sprint, error) {
 	return nil, domain.ErrNotFound
 }
@@ -95,10 +103,6 @@ func (f *fakeRepo) FindInitialStatus(context.Context) (*domain.Status, error) {
 		return nil, domain.ErrNotFound
 	}
 	return f.initial, nil
-}
-
-func (f *fakeRepo) FindStatusByID(context.Context, string) (*domain.Status, error) {
-	return nil, domain.ErrNotFound // statuses are not needed by these tests
 }
 
 func (f *fakeRepo) Save(_ context.Context, issue *domain.Issue) (*domain.Issue, error) {

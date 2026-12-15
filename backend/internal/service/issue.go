@@ -16,7 +16,6 @@ type IssueRepository interface {
 	FindPriorityByID(ctx context.Context, id string) (*domain.Priority, error)
 	FindUserByID(ctx context.Context, id string) (*domain.User, error)
 	FindInitialStatus(ctx context.Context) (*domain.Status, error)
-	FindStatusByID(ctx context.Context, id string) (*domain.Status, error)
 	SaveStatus(ctx context.Context, issue *domain.Issue, actorID string) (*domain.Issue, error)
 	Save(ctx context.Context, issue *domain.Issue) (*domain.Issue, error)
 	Delete(ctx context.Context, issue *domain.Issue) (bool, error)
@@ -216,7 +215,7 @@ func (s *IssueService) ChangeIssueStatus(ctx context.Context, issueID, targetSta
 	if targetStatusID == "" {
 		return nil, domain.NewValidation("statusId", "is required")
 	}
-	targetStatus, err := s.repo.FindStatusByID(ctx, targetStatusID)
+	targetStatus, err := s.graphs.FindStatusByID(ctx, targetStatusID)
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil, domain.NewValidation("statusId", fmt.Sprintf("unknown status %q", targetStatusID))
 	}

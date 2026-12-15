@@ -72,6 +72,14 @@ func TestDefineStatus_Registers(t *testing.T) {
 	assert.Regexp(t, `^STS-\d+$`, got.ID)
 	assert.Equal(t, "In Review", got.Name)
 	assert.Equal(t, 1, e.count(t, "SELECT COUNT(*) FROM Statuses WHERE id = ? AND name = 'In Review'", got.ID))
+
+	status, raw = e.do(t, http.MethodGet, "/api/lifecycle", "dana", nil)
+	require.Equal(t, http.StatusOK, status, string(raw))
+	var graph struct {
+		Statuses []ref `json:"statuses"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &graph))
+	assert.Contains(t, graph.Statuses, got)
 }
 
 func TestDefineStatus_Rejections(t *testing.T) {
@@ -342,7 +350,8 @@ func TestSave_StaleStatusChangeIsRejected(t *testing.T) {
 	require.NoError(t, err)
 	second, err := e.repo.FindByID(ctx, created.ID) // same version as `first`
 	require.NoError(t, err)
-	done, err := e.repo.FindStatusByID(ctx, "done")
+	graphs := repository.NewIssueRoadGraphRepo(e.admin)
+	done, err := graphs.FindStatusByID(ctx, "done")
 	require.NoError(t, err)
 	require.NoError(t, first.ChangeStatus(done))
 	require.NoError(t, second.ChangeStatus(done))
@@ -352,7 +361,7 @@ func TestSave_StaleStatusChangeIsRejected(t *testing.T) {
 	_, err = e.repo.Save(ctx, second)
 	assert.ErrorIs(t, err, domain.ErrConflict)
 
-	_, err = e.repo.FindStatusByID(ctx, "no-such-status")
+	_, err = graphs.FindStatusByID(ctx, "no-such-status")
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 
@@ -449,9 +458,9 @@ func TestDefineStatusUsesCurrentRole(t *testing.T) {
 func TestIssueRoadGraphRepo_SavingNeverErasesAnotherAdministratorsWork(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	graphs, roles, statuses := repository.NewIssueRoadGraphRepo(e.admin), repository.NewRoleRepo(e.admin), repository.NewStatusRepo(e.admin)
-	open, _ := statuses.FindByID(ctx, "open")
-	done, _ := statuses.FindByID(ctx, "done")
+	graphs, roles := repository.NewIssueRoadGraphRepo(e.admin), repository.NewRoleRepo(e.admin)
+	open, _ := graphs.FindStatusByID(ctx, "open")
+	done, _ := graphs.FindStatusByID(ctx, "done")
 	qa, _ := roles.FindByID(ctx, "qa")
 	member, _ := roles.FindByID(ctx, "member")
 
@@ -489,9 +498,9 @@ func TestIssueRoadGraphRepo_SavingNeverErasesAnotherAdministratorsWork(t *testin
 func TestIssueRoadGraphRepo_AFailedSaveLeavesNothingBehind(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	graphs, statuses := repository.NewIssueRoadGraphRepo(e.admin), repository.NewStatusRepo(e.admin)
-	open, _ := statuses.FindByID(ctx, "open")
-	done, _ := statuses.FindByID(ctx, "done")
+	graphs := repository.NewIssueRoadGraphRepo(e.admin)
+	open, _ := graphs.FindStatusByID(ctx, "open")
+	done, _ := graphs.FindStatusByID(ctx, "done")
 
 	graph, err := graphs.GetIssueRoadGraph(ctx)
 	require.NoError(t, err)
@@ -505,25 +514,25 @@ func TestIssueRoadGraphRepo_AFailedSaveLeavesNothingBehind(t *testing.T) {
 	assert.Equal(t, 0, e.count(t, "SELECT COUNT(*) FROM TransitionRules"), "the transaction was rolled back")
 }
 
-func TestStatusRepo_SaveAssignsTheIDInPlaceAndRenames(t *testing.T) {
+func TestIssueRoadGraphRepo_SaveStatusAssignsTheIDInPlaceAndRenames(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	statuses := repository.NewStatusRepo(e.admin)
+	graphs := repository.NewIssueRoadGraphRepo(e.admin)
 
 	fresh, err := domain.NewStatus("In Review")
 	require.NoError(t, err)
-	saved, err := statuses.Save(ctx, fresh)
+	saved, err := graphs.SaveStatus(ctx, fresh)
 	require.NoError(t, err)
 	assert.Regexp(t, `^STS-\d+$`, saved.ID)
 	assert.Equal(t, saved.ID, fresh.ID, "the object that is part of the graph gets the stored id")
 
 	saved.Name = "Code Review"
-	renamed, err := statuses.Save(ctx, saved)
+	renamed, err := graphs.SaveStatus(ctx, saved)
 	require.NoError(t, err)
 	assert.Equal(t, "Code Review", renamed.Name)
 
 	saved.Name = "Open" // taken by another status
-	_, err = statuses.Save(ctx, saved)
+	_, err = graphs.SaveStatus(ctx, saved)
 	assert.ErrorIs(t, err, domain.ErrStatusExists)
 }
 

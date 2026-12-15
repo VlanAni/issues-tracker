@@ -64,11 +64,6 @@ func (r *IssueRepo) FindInitialStatus(ctx context.Context) (*domain.Status, erro
 	return &s, nil
 }
 
-// FindStatusByID returns the status with the given id, or domain.ErrNotFound (LC-4).
-func (r *IssueRepo) FindStatusByID(ctx context.Context, id string) (*domain.Status, error) {
-	return findStatus(ctx, r.db, id)
-}
-
 func (r *IssueRepo) Save(ctx context.Context, issue *domain.Issue) (*domain.Issue, error) {
 	tx, err := r.db.BeginTxx(ctx, nil)
 

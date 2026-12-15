@@ -199,10 +199,6 @@ func (m *mockIssueRepo) FindInitialStatus(context.Context) (*domain.Status, erro
 	return nil, m.unexpected("FindInitialStatus")
 }
 
-func (m *mockIssueRepo) FindStatusByID(context.Context, string) (*domain.Status, error) {
-	return nil, m.unexpected("FindStatusByID")
-}
-
 func (m *mockIssueRepo) Save(context.Context, *domain.Issue) (*domain.Issue, error) {
 	return nil, m.unexpected("Save")
 }

@@ -21,7 +21,6 @@ import (
 
 var (
 	_ service.IssueRepository          = (*lcIssueRepo)(nil)
-	_ service.StatusRepository         = (*lcStatusRepo)(nil)
 	_ service.IssueRoadGraphRepository = (*lcIssueRoadGraphRepo)(nil)
 )
 
@@ -30,13 +29,12 @@ var (
 type lcIssueRepo struct {
 	log        *callLog
 	stored     map[string]*domain.Issue
-	statuses   map[string]*domain.Status
 	beforeSave func() // lets a test play "somebody else saved in between"
 	saves      int
 }
 
 func newLCIssueRepo(log *callLog, issues ...*domain.Issue) *lcIssueRepo {
-	m := &lcIssueRepo{log: log, stored: map[string]*domain.Issue{}, statuses: map[string]*domain.Status{}}
+	m := &lcIssueRepo{log: log, stored: map[string]*domain.Issue{}}
 	for _, i := range issues {
 		c := *i
 		m.stored[i.ID] = &c
@@ -52,14 +50,6 @@ func (m *lcIssueRepo) FindByID(_ context.Context, id string) (*domain.Issue, err
 	}
 	c := *i
 	return &c, nil
-}
-
-func (m *lcIssueRepo) FindStatusByID(_ context.Context, id string) (*domain.Status, error) {
-	m.log.add("IssueRepository.FindStatusByID(%s)", id)
-	if s, ok := m.statuses[id]; ok {
-		return s, nil
-	}
-	return nil, domain.ErrNotFound
 }
 
 func (m *lcIssueRepo) Save(_ context.Context, issue *domain.Issue) (*domain.Issue, error) {
@@ -121,44 +111,40 @@ func withoutLookups(entries []string) []string {
 	return out
 }
 
-type lcStatusRepo struct {
-	log     *callLog
-	byID    map[string]*domain.Status
-	findErr error
-	saveErr error
-	nextID  int
+type lcIssueRoadGraphRepo struct {
+	log           *callLog
+	graph         *domain.IssueRoadGraph
+	statuses      map[string]*domain.Status
+	findStatusErr error
+	saveStatusErr error
+	nextStatusID  int
+	getErr        error
+	saveErr       error
+	saved         *domain.IssueRoadGraph
 }
 
-func (m *lcStatusRepo) FindByID(_ context.Context, id string) (*domain.Status, error) {
-	m.log.add("StatusRepository.FindByID(%s)", id)
-	if m.findErr != nil {
-		return nil, m.findErr
+func (m *lcIssueRoadGraphRepo) FindStatusByID(_ context.Context, id string) (*domain.Status, error) {
+	m.log.add("IssueRoadGraphRepository.FindStatusByID(%s)", id)
+	if m.findStatusErr != nil {
+		return nil, m.findStatusErr
 	}
-	if s, ok := m.byID[id]; ok {
+	if s, ok := m.statuses[id]; ok {
 		return s, nil
 	}
 	return nil, domain.ErrNotFound
 }
 
-// Save follows the documented contract: a new status gets its id assigned in place.
-func (m *lcStatusRepo) Save(_ context.Context, s *domain.Status) (*domain.Status, error) {
-	m.log.add("StatusRepository.Save(%s)", s.Name)
-	if m.saveErr != nil {
-		return nil, m.saveErr
+// SaveStatus follows the documented contract: a new status gets its id assigned in place.
+func (m *lcIssueRoadGraphRepo) SaveStatus(_ context.Context, s *domain.Status) (*domain.Status, error) {
+	m.log.add("IssueRoadGraphRepository.SaveStatus(%s)", s.Name)
+	if m.saveStatusErr != nil {
+		return nil, m.saveStatusErr
 	}
 	if s.ID == "" {
-		m.nextID++
-		s.ID = "STS-" + strconv.Itoa(m.nextID)
+		m.nextStatusID++
+		s.ID = "STS-" + strconv.Itoa(m.nextStatusID)
 	}
 	return s, nil
-}
-
-type lcIssueRoadGraphRepo struct {
-	log     *callLog
-	graph   *domain.IssueRoadGraph
-	getErr  error
-	saveErr error
-	saved   *domain.IssueRoadGraph
 }
 
 func (m *lcIssueRoadGraphRepo) GetIssueRoadGraph(context.Context) (*domain.IssueRoadGraph, error) {
@@ -303,10 +289,10 @@ func newStatusFixture() *statusFixture {
 		Assignee: tester, Status: open, Priority: &domain.Priority{ID: "high"}, StartDate: day("2026-11-01"), Version: "1",
 	}
 	issues := newLCIssueRepo(log, issue)
-	issues.statuses = map[string]*domain.Status{
+	statuses := map[string]*domain.Status{
 		"open": open, "review": review, "done": done, "archived": {ID: "archived", Name: "Archived"}, // archived: no transitions at all
 	}
-	graphs := &lcIssueRoadGraphRepo{log: log, graph: graph}
+	graphs := &lcIssueRoadGraphRepo{log: log, graph: graph, statuses: statuses}
 	return &statusFixture{log: log, issues: issues, graphs: graphs, svc: service.NewIssueService(issues, nil, graphs)}
 }
 
@@ -320,7 +306,7 @@ func TestChangeIssueStatus_FollowsTheSequenceDiagram(t *testing.T) {
 	assert.Equal(t, "2", updated.Version, "a status change is a save like any other")
 	assert.Equal(t, []string{
 		"IssueRepository.FindByID(ISS-1)",
-		"IssueRepository.FindStatusByID(done)",
+		"IssueRoadGraphRepository.FindStatusByID(done)",
 		"IssueRoadGraphRepository.GetIssueRoadGraph",
 		"IssueRepository.Save(ISS-1)",
 	}, f.log.entries)
@@ -335,7 +321,7 @@ func TestChangeIssueStatus_TheAuthorMayUseAnAuthorTransition(t *testing.T) {
 }
 
 func TestChangeIssueStatus_Rejections(t *testing.T) {
-	getIssueRoadGraph := []string{"IssueRepository.FindByID(ISS-1)", "IssueRepository.FindStatusByID(%s)", "IssueRoadGraphRepository.GetIssueRoadGraph"}
+	getIssueRoadGraph := []string{"IssueRepository.FindByID(ISS-1)", "IssueRoadGraphRepository.FindStatusByID(%s)", "IssueRoadGraphRepository.GetIssueRoadGraph"}
 	tests := []struct {
 		name    string
 		user    *domain.User
@@ -355,7 +341,7 @@ func TestChangeIssueStatus_Rejections(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newStatusFixture()
 			if tc.inState != "" {
-				f.issues.stored["ISS-1"].Status = f.issues.statuses[tc.inState]
+				f.issues.stored["ISS-1"].Status = f.graphs.statuses[tc.inState]
 			}
 
 			updated, err := f.svc.ChangeIssueStatus(ctx, "ISS-1", tc.target, tc.user)
@@ -423,11 +409,10 @@ func TestChangeIssueStatus_IssueRoadGraphFailureStopsTheFlow(t *testing.T) {
 // ================================================================ LC-1 .. LC-3
 
 type lcFixture struct {
-	log      *callLog
-	statuses *lcStatusRepo
-	graphs   *lcIssueRoadGraphRepo
-	roles    *ma23RoleRepo
-	svc      *service.IssueRoadGraphService
+	log    *callLog
+	graphs *lcIssueRoadGraphRepo
+	roles  *ma23RoleRepo
+	svc    *service.IssueRoadGraphService
 }
 
 func admin() *domain.User { return userWith("dana", domain.ConfigureIssueRoadGraph) }
@@ -436,12 +421,14 @@ func newLCFixture() *lcFixture {
 	log := &callLog{}
 	open, review, done := &domain.Status{ID: "open", Name: "Open"}, &domain.Status{ID: "review", Name: "Review"}, &domain.Status{ID: "done", Name: "Done"}
 	toDone, _ := domain.NewTransitionRule(open, done)
-	statuses := &lcStatusRepo{log: log, byID: map[string]*domain.Status{"open": open, "review": review, "done": done}}
-	graphs := &lcIssueRoadGraphRepo{log: log, graph: domain.RestoreIssueRoadGraph(
-		[]*domain.Status{open, review, done}, []*domain.TransitionRule{toDone})}
+	graphs := &lcIssueRoadGraphRepo{
+		log:      log,
+		statuses: map[string]*domain.Status{"open": open, "review": review, "done": done},
+		graph:    domain.RestoreIssueRoadGraph([]*domain.Status{open, review, done}, []*domain.TransitionRule{toDone}),
+	}
 	roles := &ma23RoleRepo{log: log, byID: map[string]*domain.Role{"qa": {ID: "qa", Name: "QA"}, "dev": {ID: "dev", Name: "Dev"}}}
-	return &lcFixture{log: log, statuses: statuses, graphs: graphs, roles: roles,
-		svc: service.NewIssueRoadGraphService(graphs, statuses, roles)}
+	return &lcFixture{log: log, graphs: graphs, roles: roles,
+		svc: service.NewIssueRoadGraphService(graphs, roles)}
 }
 
 func TestIssueRoadGraphRights(t *testing.T) {
@@ -467,7 +454,7 @@ func TestIssueRoadGraphRights(t *testing.T) {
 	}
 }
 
-func TestDefineStatus_FollowsTheSequenceDiagram(t *testing.T) {
+func TestDefineStatus_SavesOnlyTheStatus(t *testing.T) {
 	f := newLCFixture()
 
 	saved, err := f.svc.DefineStatus(ctx, "  In Review ", admin())
@@ -475,79 +462,62 @@ func TestDefineStatus_FollowsTheSequenceDiagram(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "STS-1", saved.ID)
 	assert.Equal(t, "In Review", saved.Name)
-	assert.Equal(t, []string{
-		"IssueRoadGraphRepository.GetIssueRoadGraph",
-		"StatusRepository.Save(In Review)",
-		"IssueRoadGraphRepository.Save",
-	}, f.log.entries)
-
-	statuses := f.graphs.saved.GetStatuses()
-	require.Len(t, statuses, 4)
-	assert.Same(t, saved, statuses[3], "the graph holds the status that was stored, with its id")
+	assert.Equal(t, []string{"IssueRoadGraphRepository.SaveStatus(In Review)"}, f.log.entries)
 }
 
-func TestDefineStatus_RejectsEmptyAndDuplicateNames(t *testing.T) {
-	for name, c := range map[string]struct {
-		input string
-		check func(t *testing.T, err error)
-	}{
-		"empty":                 {"", func(t *testing.T, err error) { assert.Contains(t, fieldsOf(t, err), "name") }},
-		"blank":                 {"   ", func(t *testing.T, err error) { assert.Contains(t, fieldsOf(t, err), "name") }},
-		"duplicate":             {"Review", func(t *testing.T, err error) { assert.ErrorIs(t, err, domain.ErrStatusExists) }},
-		"duplicate, other case": {"  dONE ", func(t *testing.T, err error) { assert.ErrorIs(t, err, domain.ErrStatusExists) }},
-	} {
-		t.Run(name, func(t *testing.T) {
-			f := newLCFixture()
-			_, err := f.svc.DefineStatus(ctx, c.input, admin())
-			c.check(t, err)
-			assert.Equal(t, []string{"IssueRoadGraphRepository.GetIssueRoadGraph"}, f.log.entries, "nothing is saved")
-		})
+func TestDefineStatus_RejectsBlankNamesBeforeAccessingTheRepository(t *testing.T) {
+	for _, name := range []string{"", "   "} {
+		f := newLCFixture()
+
+		_, err := f.svc.DefineStatus(ctx, name, admin())
+
+		assert.Contains(t, fieldsOf(t, err), "name")
+		assert.Empty(t, f.log.entries)
 	}
 }
 
-func TestDefineStatus_NameTakenAfterTheIssueRoadGraphWasRead(t *testing.T) {
+func TestDefineStatus_ReportsDuplicateNameFromTheRepository(t *testing.T) {
 	f := newLCFixture()
-	f.statuses.saveErr = domain.ErrStatusExists // the unique index fires: a concurrent request won
+	f.graphs.saveStatusErr = domain.ErrStatusExists
 
 	_, err := f.svc.DefineStatus(ctx, "Fresh", admin())
 
 	assert.ErrorIs(t, err, domain.ErrStatusExists)
-	assert.NotContains(t, f.log.entries, "IssueRoadGraphRepository.Save")
+	assert.Equal(t, []string{"IssueRoadGraphRepository.SaveStatus(Fresh)"}, f.log.entries)
 }
 
 func TestIssueRoadGraphOperations_InfrastructureFailuresStopTheFlow(t *testing.T) {
 	boom := errors.New("db down")
-	get, saveStatus, saveIssueRoadGraph := "IssueRoadGraphRepository.GetIssueRoadGraph", "StatusRepository.Save(Fresh)", "IssueRoadGraphRepository.Save"
+	get, saveStatus, saveIssueRoadGraph := "IssueRoadGraphRepository.GetIssueRoadGraph", "IssueRoadGraphRepository.SaveStatus(Fresh)", "IssueRoadGraphRepository.Save"
 	tests := []struct {
 		name    string
 		setup   func(f *lcFixture)
 		run     func(f *lcFixture) error
 		wantLog []string
 	}{
-		{"LC-1 graph cannot be read", func(f *lcFixture) { f.graphs.getErr = boom },
-			func(f *lcFixture) error { _, err := f.svc.DefineStatus(ctx, "Fresh", admin()); return err }, []string{get}},
-		{"LC-1 status cannot be saved", func(f *lcFixture) { f.statuses.saveErr = boom },
-			func(f *lcFixture) error { _, err := f.svc.DefineStatus(ctx, "Fresh", admin()); return err }, []string{get, saveStatus}},
-		{"LC-1 graph cannot be saved", func(f *lcFixture) { f.graphs.saveErr = boom },
-			func(f *lcFixture) error { _, err := f.svc.DefineStatus(ctx, "Fresh", admin()); return err }, []string{get, saveStatus, saveIssueRoadGraph}},
-		{"LC-2 status lookup fails", func(f *lcFixture) { f.statuses.findErr = boom },
+		{"LC-1 status cannot be saved", func(f *lcFixture) { f.graphs.saveStatusErr = boom },
+			func(f *lcFixture) error { _, err := f.svc.DefineStatus(ctx, "Fresh", admin()); return err }, []string{saveStatus}},
+		{"LC-2 graph cannot be read", func(f *lcFixture) { f.graphs.getErr = boom },
 			func(f *lcFixture) error { _, err := f.svc.DefineTransition(ctx, "open", "review", admin()); return err },
-			[]string{"StatusRepository.FindByID(open)"}},
+			[]string{"IssueRoadGraphRepository.FindStatusByID(open)", "IssueRoadGraphRepository.FindStatusByID(review)", get}},
+		{"LC-2 status lookup fails", func(f *lcFixture) { f.graphs.findStatusErr = boom },
+			func(f *lcFixture) error { _, err := f.svc.DefineTransition(ctx, "open", "review", admin()); return err },
+			[]string{"IssueRoadGraphRepository.FindStatusByID(open)"}},
 		{"LC-2 graph cannot be saved", func(f *lcFixture) { f.graphs.saveErr = boom },
 			func(f *lcFixture) error { _, err := f.svc.DefineTransition(ctx, "open", "review", admin()); return err },
-			[]string{"StatusRepository.FindByID(open)", "StatusRepository.FindByID(review)", get, saveIssueRoadGraph}},
+			[]string{"IssueRoadGraphRepository.FindStatusByID(open)", "IssueRoadGraphRepository.FindStatusByID(review)", get, saveIssueRoadGraph}},
 		{"LC-3 role lookup fails", func(f *lcFixture) { f.roles.findErr = boom },
 			func(f *lcFixture) error {
 				_, err := f.svc.SetTransitionRulesByID(ctx, "open", "done", "qa", false, admin())
 				return err
 			},
-			[]string{"StatusRepository.FindByID(open)", "StatusRepository.FindByID(done)", get, "RoleRepository.FindByID(qa)"}},
+			[]string{"IssueRoadGraphRepository.FindStatusByID(open)", "IssueRoadGraphRepository.FindStatusByID(done)", get, "RoleRepository.FindByID(qa)"}},
 		{"LC-3 graph cannot be saved", func(f *lcFixture) { f.graphs.saveErr = boom },
 			func(f *lcFixture) error {
 				_, err := f.svc.SetTransitionRulesByID(ctx, "open", "done", "qa", false, admin())
 				return err
 			},
-			[]string{"StatusRepository.FindByID(open)", "StatusRepository.FindByID(done)", get, "RoleRepository.FindByID(qa)", saveIssueRoadGraph}},
+			[]string{"IssueRoadGraphRepository.FindStatusByID(open)", "IssueRoadGraphRepository.FindStatusByID(done)", get, "RoleRepository.FindByID(qa)", saveIssueRoadGraph}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -567,15 +537,15 @@ func TestDefineTransition_FollowsTheSequenceDiagram(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{
-		"StatusRepository.FindByID(open)",
-		"StatusRepository.FindByID(review)",
+		"IssueRoadGraphRepository.FindStatusByID(open)",
+		"IssueRoadGraphRepository.FindStatusByID(review)",
 		"IssueRoadGraphRepository.GetIssueRoadGraph",
 		"IssueRoadGraphRepository.Save",
 	}, f.log.entries)
-	assert.True(t, rule.Matches(f.statuses.byID["open"], f.statuses.byID["review"]))
+	assert.True(t, rule.Matches(f.graphs.statuses["open"], f.graphs.statuses["review"]))
 	assert.False(t, rule.AllowsAuthor(), "a new transition is usable by nobody until LC-3")
 	assert.Empty(t, rule.GetAllowedRoles())
-	assert.NotNil(t, f.graphs.saved.FindRule(f.statuses.byID["open"], f.statuses.byID["review"]))
+	assert.NotNil(t, f.graphs.saved.FindRule(f.graphs.statuses["open"], f.graphs.statuses["review"]))
 }
 
 func TestDefineTransition_RejectsInvalidLinks(t *testing.T) {
@@ -588,12 +558,12 @@ func TestDefineTransition_RejectsInvalidLinks(t *testing.T) {
 		issueRoadGraphRead bool
 	}{
 		{"unknown source and target are both reported", "x", "y", nil, []string{"fromId", "toId"},
-			[]string{"StatusRepository.FindByID(x)", "StatusRepository.FindByID(y)"}, false},
+			[]string{"IssueRoadGraphRepository.FindStatusByID(x)", "IssueRoadGraphRepository.FindStatusByID(y)"}, false},
 		{"missing ids", "", "  ", nil, []string{"fromId", "toId"}, nil, false},
 		{"a status cannot lead to itself", "open", "open", nil, []string{"toId"},
-			[]string{"StatusRepository.FindByID(open)", "StatusRepository.FindByID(open)", "IssueRoadGraphRepository.GetIssueRoadGraph"}, true},
+			[]string{"IssueRoadGraphRepository.FindStatusByID(open)", "IssueRoadGraphRepository.FindStatusByID(open)", "IssueRoadGraphRepository.GetIssueRoadGraph"}, true},
 		{"duplicate link", "open", "done", domain.ErrTransitionExists, nil,
-			[]string{"StatusRepository.FindByID(open)", "StatusRepository.FindByID(done)", "IssueRoadGraphRepository.GetIssueRoadGraph"}, true},
+			[]string{"IssueRoadGraphRepository.FindStatusByID(open)", "IssueRoadGraphRepository.FindStatusByID(done)", "IssueRoadGraphRepository.GetIssueRoadGraph"}, true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -614,7 +584,7 @@ func TestDefineTransition_RejectsInvalidLinks(t *testing.T) {
 
 func TestSetTransitionRules_FollowsTheSequenceDiagram(t *testing.T) {
 	f := newLCFixture()
-	open, done := f.statuses.byID["open"], f.statuses.byID["done"]
+	open, done := f.graphs.statuses["open"], f.graphs.statuses["done"]
 
 	rule, err := f.svc.SetTransitionRules(ctx, open, done, "qa", true, admin())
 
@@ -632,7 +602,7 @@ func TestSetTransitionRules_FollowsTheSequenceDiagram(t *testing.T) {
 
 func TestSetTransitionRules_RolesAccumulateAndAllowAuthorFollowsTheLastCall(t *testing.T) {
 	f := newLCFixture()
-	open, done := f.statuses.byID["open"], f.statuses.byID["done"]
+	open, done := f.graphs.statuses["open"], f.graphs.statuses["done"]
 
 	_, err := f.svc.SetTransitionRules(ctx, open, done, "qa", true, admin())
 	require.NoError(t, err)
@@ -652,22 +622,22 @@ func TestSetTransitionRules_RolesAccumulateAndAllowAuthorFollowsTheLastCall(t *t
 func TestSetTransitionRules_Rejections(t *testing.T) {
 	t.Run("the transition is not defined", func(t *testing.T) {
 		f := newLCFixture()
-		_, err := f.svc.SetTransitionRules(ctx, f.statuses.byID["done"], f.statuses.byID["open"], "qa", false, admin())
+		_, err := f.svc.SetTransitionRules(ctx, f.graphs.statuses["done"], f.graphs.statuses["open"], "qa", false, admin())
 		assert.ErrorIs(t, err, domain.ErrNotFound)
 		assert.Equal(t, []string{"IssueRoadGraphRepository.GetIssueRoadGraph"}, f.log.entries, "no role is looked up")
 	})
 	t.Run("role missing", func(t *testing.T) {
 		f := newLCFixture()
-		_, err := f.svc.SetTransitionRules(ctx, f.statuses.byID["open"], f.statuses.byID["done"], "  ", false, admin())
+		_, err := f.svc.SetTransitionRules(ctx, f.graphs.statuses["open"], f.graphs.statuses["done"], "  ", false, admin())
 		assert.Contains(t, fieldsOf(t, err), "roleId")
 		assert.Nil(t, f.graphs.saved)
 	})
 	t.Run("unknown role: the rule is not saved", func(t *testing.T) {
 		f := newLCFixture()
-		_, err := f.svc.SetTransitionRules(ctx, f.statuses.byID["open"], f.statuses.byID["done"], "ghost", false, admin())
+		_, err := f.svc.SetTransitionRules(ctx, f.graphs.statuses["open"], f.graphs.statuses["done"], "ghost", false, admin())
 		assert.Contains(t, fieldsOf(t, err), "roleId")
 		assert.Nil(t, f.graphs.saved)
-		assert.Empty(t, f.graphs.graph.FindRule(f.statuses.byID["open"], f.statuses.byID["done"]).GetAllowedRoles())
+		assert.Empty(t, f.graphs.graph.FindRule(f.graphs.statuses["open"], f.graphs.statuses["done"]).GetAllowedRoles())
 	})
 }
 
@@ -676,8 +646,8 @@ func TestSetTransitionRulesByID_ResolvesTheStatusesFirst(t *testing.T) {
 	rule, err := f.svc.SetTransitionRulesByID(ctx, "open", "done", "qa", false, admin())
 	require.NoError(t, err)
 	assert.Equal(t, []string{
-		"StatusRepository.FindByID(open)",
-		"StatusRepository.FindByID(done)",
+		"IssueRoadGraphRepository.FindStatusByID(open)",
+		"IssueRoadGraphRepository.FindStatusByID(done)",
 		"IssueRoadGraphRepository.GetIssueRoadGraph",
 		"RoleRepository.FindByID(qa)",
 		"IssueRoadGraphRepository.Save",
