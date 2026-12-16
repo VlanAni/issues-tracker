@@ -83,7 +83,7 @@ export function RegisterPage() {
 
   return (
     <form className={styles.card} onSubmit={handleSubmit} noValidate>
-      <h1 className={styles.header}>Register (MA-1)</h1>
+      <h1 className={styles.header}>Register</h1>
 
       <div className={styles.grid}>
         <label className={styles.label} htmlFor="reg-name">

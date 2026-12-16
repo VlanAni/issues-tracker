@@ -47,7 +47,7 @@ export function LoginPage() {
 
   return (
     <form className={styles.card} onSubmit={handleSubmit} noValidate>
-      <h1 className={styles.header}>Log In (MA-2)</h1>
+      <h1 className={styles.header}>Log In</h1>
 
       {state?.message && (
         <div

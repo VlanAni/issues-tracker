@@ -177,7 +177,7 @@ describe('MA-1 .. MA-5 Frontend', () => {
     expect(screen.getByTestId('nav-user')).toHaveTextContent('Admin (Authorized User)');
 
     await user.click(screen.getByRole('button', { name: 'Log Out' }));
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Log In (MA-2)' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Log In' })).toBeInTheDocument());
     expect(fetchMock).toHaveBeenLastCalledWith(
       '/api/auth/logout',
       expect.objectContaining({ method: 'POST' }),
@@ -238,7 +238,7 @@ describe('MA-1 .. MA-5 Frontend', () => {
       </MemoryRouter>,
     );
 
-    await screen.findByRole('heading', { name: 'Assign Role to User (MA-3)' });
+    await screen.findByRole('heading', { name: 'Assign Role to User' });
     await user.selectOptions(screen.getByLabelText('New Role*:'), 'qa');
     await user.click(screen.getByRole('button', { name: 'Assign Role' }));
 

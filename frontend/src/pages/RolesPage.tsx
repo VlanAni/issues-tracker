@@ -120,7 +120,7 @@ export function RolesPage() {
 
   return (
     <form className={styles.card} onSubmit={handleSubmit} noValidate>
-      <h1 className={styles.header}>Assign Role to User (MA-3)</h1>
+      <h1 className={styles.header}>Assign Role to User</h1>
 
       <div className={styles.grid}>
         <label className={styles.label} htmlFor="role-target-user">
