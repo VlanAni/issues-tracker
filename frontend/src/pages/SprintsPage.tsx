@@ -217,7 +217,7 @@ export function SprintsPage() {
           {/* WO-1: Create New Sprint */}
           <section className={styles.card} aria-labelledby="wo1-title">
             <h1 id="wo1-title" className={styles.header}>
-              Create New Sprint (WO-1)
+              Create New Sprint
             </h1>
             <form onSubmit={handleCreateSprint} noValidate>
               <div className={formStyles.grid}>
@@ -293,7 +293,7 @@ export function SprintsPage() {
           {/* WO-2: Link Issues to Sprint */}
           <section className={styles.card} aria-labelledby="wo2-title">
             <h2 id="wo2-title" className={styles.header}>
-              Link Issues to Sprint (WO-2)
+              Link Issues to Sprint
             </h2>
 
             {sprints.length === 0 ? (
