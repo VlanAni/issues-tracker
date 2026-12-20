@@ -66,15 +66,13 @@ const (
 )
 
 type IssueType struct {
-	ID          string
-	Name        string
-	Description *string
+	ID   string
+	Name string
 }
 
 type Priority struct {
-	ID          string
-	Name        string
-	Description *string
+	ID   string
+	Name string
 }
 
 func (p *Priority) GetName() string {

@@ -27,20 +27,18 @@ CREATE TABLE Statuses (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE Priorities (
-  `key`       BIGINT       NOT NULL AUTO_INCREMENT,
-  id          VARCHAR(64)  NOT NULL,
-  name        VARCHAR(100) NOT NULL,
-  description VARCHAR(500) NULL,
+  `key` BIGINT       NOT NULL AUTO_INCREMENT,
+  id    VARCHAR(64)  NOT NULL,
+  name  VARCHAR(100) NOT NULL,
   PRIMARY KEY (`key`),
   UNIQUE KEY uq_priorities_id (id),
   UNIQUE KEY uq_priorities_name (name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IssueTypes (
-  `key`       BIGINT       NOT NULL AUTO_INCREMENT,
-  id          VARCHAR(64)  NOT NULL,
-  name        VARCHAR(100) NOT NULL,
-  description VARCHAR(500) NULL,
+  `key` BIGINT       NOT NULL AUTO_INCREMENT,
+  id    VARCHAR(64)  NOT NULL,
+  name  VARCHAR(100) NOT NULL,
   PRIMARY KEY (`key`),
   UNIQUE KEY uq_issuetypes_id (id),
   UNIQUE KEY uq_issuetypes_name (name)

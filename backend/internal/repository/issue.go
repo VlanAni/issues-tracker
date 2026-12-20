@@ -25,26 +25,24 @@ func (r *IssueRepo) FindByID(ctx context.Context, id string) (*domain.Issue, err
 
 func (r *IssueRepo) FindTypeByID(ctx context.Context, id string) (*domain.IssueType, error) {
 	var row struct {
-		ID          string         `db:"id"`
-		Name        string         `db:"name"`
-		Description sql.NullString `db:"description"`
+		ID   string `db:"id"`
+		Name string `db:"name"`
 	}
-	if err := r.db.GetContext(ctx, &row, "SELECT id, name, description FROM IssueTypes WHERE id = ?", id); err != nil {
+	if err := r.db.GetContext(ctx, &row, "SELECT id, name FROM IssueTypes WHERE id = ?", id); err != nil {
 		return nil, translate(err)
 	}
-	return &domain.IssueType{ID: row.ID, Name: row.Name, Description: nullable(row.Description)}, nil
+	return &domain.IssueType{ID: row.ID, Name: row.Name}, nil
 }
 
 func (r *IssueRepo) FindPriorityByID(ctx context.Context, id string) (*domain.Priority, error) {
 	var row struct {
-		ID          string         `db:"id"`
-		Name        string         `db:"name"`
-		Description sql.NullString `db:"description"`
+		ID   string `db:"id"`
+		Name string `db:"name"`
 	}
-	if err := r.db.GetContext(ctx, &row, "SELECT id, name, description FROM Priorities WHERE id = ?", id); err != nil {
+	if err := r.db.GetContext(ctx, &row, "SELECT id, name FROM Priorities WHERE id = ?", id); err != nil {
 		return nil, translate(err)
 	}
-	return &domain.Priority{ID: row.ID, Name: row.Name, Description: nullable(row.Description)}, nil
+	return &domain.Priority{ID: row.ID, Name: row.Name}, nil
 }
 
 func (r *IssueRepo) FindUserByID(ctx context.Context, id string) (*domain.User, error) {
@@ -181,8 +179,8 @@ func priorityID(p *domain.Priority) any {
 }
 
 const issueSelect = "SELECT i.id, i.name, i.description, i.startDate, i.dueDate, i.version, " +
-	"t.id AS typeId, t.name AS typeName, t.description AS typeDescription, " +
-	"p.id AS priorityId, p.name AS priorityName, p.description AS priorityDescription, " +
+	"t.id AS typeId, t.name AS typeName, " +
+	"p.id AS priorityId, p.name AS priorityName, " +
 	"s.id AS statusId, s.name AS statusName, " +
 	"au.id AS authorId, au.name AS authorName, " +
 	"asg.id AS assigneeId, asg.name AS assigneeName " +
@@ -200,12 +198,10 @@ type issueRow struct {
 	StartDate           domain.Date    `db:"startDate"`
 	DueDate             *domain.Date   `db:"dueDate"`
 	Version             string         `db:"version"`
-	TypeID              string         `db:"typeId"`
-	TypeName            string         `db:"typeName"`
-	TypeDescription     sql.NullString `db:"typeDescription"`
-	PriorityID          string         `db:"priorityId"`
-	PriorityName        string         `db:"priorityName"`
-	PriorityDescription sql.NullString `db:"priorityDescription"`
+	TypeID       string         `db:"typeId"`
+	TypeName     string         `db:"typeName"`
+	PriorityID   string         `db:"priorityId"`
+	PriorityName string         `db:"priorityName"`
 	StatusID            string         `db:"statusId"`
 	StatusName          string         `db:"statusName"`
 	AuthorID            string         `db:"authorId"`
@@ -223,8 +219,8 @@ func findIssue(ctx context.Context, q sqlx.QueryerContext, id string) (*domain.I
 		ID:          row.ID,
 		Name:        row.Name,
 		Description: nullable(row.Description),
-		Type:        &domain.IssueType{ID: row.TypeID, Name: row.TypeName, Description: nullable(row.TypeDescription)},
-		Priority:    &domain.Priority{ID: row.PriorityID, Name: row.PriorityName, Description: nullable(row.PriorityDescription)},
+		Type:        &domain.IssueType{ID: row.TypeID, Name: row.TypeName},
+		Priority:    &domain.Priority{ID: row.PriorityID, Name: row.PriorityName},
 		Status:      &domain.Status{ID: row.StatusID, Name: row.StatusName},
 		Author:      &domain.User{ID: row.AuthorID, Name: row.AuthorName},
 		StartDate:   row.StartDate,
@@ -259,8 +255,8 @@ func rowsToIssues(rows []issueRow) []*domain.Issue {
 			ID:          row.ID,
 			Name:        row.Name,
 			Description: nullable(row.Description),
-			Type:        &domain.IssueType{ID: row.TypeID, Name: row.TypeName, Description: nullable(row.TypeDescription)},
-			Priority:    &domain.Priority{ID: row.PriorityID, Name: row.PriorityName, Description: nullable(row.PriorityDescription)},
+			Type:        &domain.IssueType{ID: row.TypeID, Name: row.TypeName},
+			Priority:    &domain.Priority{ID: row.PriorityID, Name: row.PriorityName},
 			Status:      &domain.Status{ID: row.StatusID, Name: row.StatusName},
 			Author:      &domain.User{ID: row.AuthorID, Name: row.AuthorName},
 			StartDate:   row.StartDate,
