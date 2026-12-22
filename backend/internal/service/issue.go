@@ -250,15 +250,16 @@ func (s *IssueService) DeleteIssue(ctx context.Context, issueID string, user *do
 	if user == nil {
 		return false, domain.ErrUnauthorized
 	}
-	// user.hasPermission(DELETE_ISSUE) -> role.hasPermission(DELETE_ISSUE)
-	if !user.HasPermission(domain.DeleteIssue) {
-		return false, domain.ErrForbidden
-	}
-
 	// IssueRepository.findById(issueId) -> issue
 	issue, err := s.repo.FindByID(ctx, issueID)
 	if err != nil {
 		return false, fmt.Errorf("find issue: %w", err)
+	}
+
+	// Allow deletion for users with DELETE_ISSUE permission (e.g. admin) or the issue author.
+	isAuthor := issue.Author != nil && issue.Author.ID == user.ID
+	if !user.HasPermission(domain.DeleteIssue) && !isAuthor {
+		return false, domain.ErrForbidden
 	}
 
 	// SprintRepository.findByIssue(issue) -> sprint

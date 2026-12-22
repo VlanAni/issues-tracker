@@ -380,20 +380,26 @@ func TestDeleteIssue_SprintThatDoesNotListTheIssueIsLeftAlone(t *testing.T) {
 	assert.Contains(t, f.log.entries, "IssueRepository.Delete(ISS-1)")
 }
 
-func TestDeleteIssue_PermissionIsCheckedBeforeAnythingElse(t *testing.T) {
-	f := newDeleteFixture(&domain.Issue{ID: "ISS-1"}, nil)
+func TestDeleteIssue_PermissionAndAuthorCheck(t *testing.T) {
+	author := userWith("alice", domain.CreateIssue, domain.ViewIssue, domain.EditIssue)
+	other := userWith("bob", domain.CreateIssue, domain.ViewIssue, domain.EditIssue)
+	f := newDeleteFixture(&domain.Issue{ID: "ISS-1", Author: author}, nil)
 
 	confirmed, err := f.svc.DeleteIssue(ctx, "ISS-1", nil)
 	assert.ErrorIs(t, err, domain.ErrUnauthorized)
 	assert.False(t, confirmed)
 
-	// the author of an issue, even with every other right, may not delete without DELETE_ISSUE
-	author := userWith("alice", domain.CreateIssue, domain.ViewIssue, domain.EditIssue)
-	confirmed, err = f.svc.DeleteIssue(ctx, "ISS-1", author)
+	// a non-author without DELETE_ISSUE may not delete the issue
+	confirmed, err = f.svc.DeleteIssue(ctx, "ISS-1", other)
 	assert.ErrorIs(t, err, domain.ErrForbidden)
 	assert.False(t, confirmed)
+	assert.NotContains(t, f.log.entries, "IssueRepository.Delete(ISS-1)")
 
-	assert.Empty(t, f.log.entries, "no repository is touched for a caller without the permission")
+	// the author of an issue may delete it even without DELETE_ISSUE
+	confirmed, err = f.svc.DeleteIssue(ctx, "ISS-1", author)
+	assert.NoError(t, err)
+	assert.True(t, confirmed)
+	assert.Contains(t, f.log.entries, "IssueRepository.Delete(ISS-1)")
 }
 
 func TestDeleteIssue_UnknownIssue(t *testing.T) {
