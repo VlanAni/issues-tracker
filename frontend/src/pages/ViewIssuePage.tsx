@@ -16,7 +16,7 @@ export function ViewIssuePage() {
 function IssueCard({ id }: { id: string }) {
   const navigate = useNavigate();
   const meta = useMeta();
-  const { hasPermission } = useAuth();
+  const { user, hasPermission } = useAuth();
 
   const [issue, setIssue] = useState<Issue | null>(null);
   const [loading, setLoading] = useState(true);
@@ -34,7 +34,8 @@ function IssueCard({ id }: { id: string }) {
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const canEdit = hasPermission('EDIT_ISSUE');
-  const canDelete = hasPermission('DELETE_ISSUE');
+  const canDelete =
+    hasPermission('DELETE_ISSUE') || (user != null && issue?.author?.id === user.id);
 
   const fetchIssue = async () => {
     setLoading(true);
